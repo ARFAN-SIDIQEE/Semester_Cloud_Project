@@ -28,22 +28,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshSession = useCallback(async () => {
     setLoading(true);
     try {
-      const bootRes = await apiClient.get<
-        ApiSuccessEnvelope<{ needsSetup: boolean; envConfigured: boolean }>
-      >('/auth/bootstrap-status');
+      const [bootRes, meRes] = await Promise.all([
+        apiClient.get<ApiSuccessEnvelope<{ needsSetup: boolean; envConfigured: boolean }>>(
+          '/auth/bootstrap-status',
+        ),
+        apiClient.get<ApiSuccessEnvelope<{ admin: AdminUser }>>('/auth/me').catch(() => null),
+      ]);
+
       setNeedsSetup(bootRes.data.data.needsSetup);
       setEnvConfigured(bootRes.data.data.envConfigured);
 
-      if (!bootRes.data.data.needsSetup) {
-        try {
-          const meRes = await apiClient.get<ApiSuccessEnvelope<{ admin: AdminUser }>>('/auth/me');
-          setAdmin(meRes.data.data.admin);
-        } catch {
-          setAdmin(null);
-          setAuthTokenInMemory(null);
-        }
+      if (!bootRes.data.data.needsSetup && meRes?.data?.data?.admin) {
+        setAdmin(meRes.data.data.admin);
       } else {
         setAdmin(null);
+        setAuthTokenInMemory(null);
       }
     } catch {
       setAdmin(null);

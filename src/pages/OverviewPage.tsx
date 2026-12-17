@@ -2,12 +2,7 @@ import { ArrowUpRight, MoreVertical, Plus, RefreshCw, Store } from 'lucide-react
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { apiClient, extractApiErrorMessage } from '../services/apiClient';
-import type {
-  ApiSuccessEnvelope,
-  DashboardOverview,
-  Restaurant,
-  SystemSettingsPayload,
-} from '../types/api';
+import type { ApiSuccessEnvelope, DashboardOverview, Restaurant } from '../types/api';
 import { formatBytes, formatTimestamp } from '../validators/clientValidators';
 
 type ChartMode = 'venue' | 'timeline';
@@ -44,18 +39,13 @@ export function OverviewPage() {
     setLoading(true);
     setError(null);
     try {
-      const [overviewRes, restRes, settingsRes] = await Promise.all([
-        apiClient.get<ApiSuccessEnvelope<DashboardOverview>>('/dashboard/overview'),
-        apiClient.get<ApiSuccessEnvelope<{ items: Restaurant[]; total: number }>>('/restaurants', {
-          params: { limit: 20 },
-        }),
-        apiClient.get<ApiSuccessEnvelope<SystemSettingsPayload>>('/settings').catch(() => null),
-      ]);
-
-      setData(overviewRes.data.data);
-      setRestaurants(restRes.data.data.items);
-      if (settingsRes?.data?.data?.settings?.pollingIntervalMs) {
-        setPollingMs(settingsRes.data.data.settings.pollingIntervalMs);
+      const overviewRes =
+        await apiClient.get<ApiSuccessEnvelope<DashboardOverview>>('/dashboard/overview');
+      const payload = overviewRes.data.data;
+      setData(payload);
+      setRestaurants(payload.restaurants || []);
+      if (payload.pollingIntervalMs) {
+        setPollingMs(payload.pollingIntervalMs);
       }
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Failed to load dashboard overview.'));

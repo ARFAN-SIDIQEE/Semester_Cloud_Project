@@ -113,11 +113,15 @@ export function createBackendApp(deps: BackendDependencies): Express {
   // ==========================================
   // SYSTEM HEALTH ENDPOINTS
   // ==========================================
-  v1.get('/health', async (_req: Request, res: Response, next: NextFunction) => {
+  v1.get('/health', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const [dbStatus, storageStatus] = await Promise.all([repo.checkHealth(), storage.getStatus()]);
+      const dbOnly = req.query.scope === 'db';
+      const [dbStatus, storageStatus] = await Promise.all([
+        repo.checkHealth(),
+        dbOnly ? Promise.resolve(null) : storage.getStatus(),
+      ]);
       const dbHealthy = !dbStatus.configured || dbStatus.connected;
-      const storageHealthy = !storageStatus.configured || storageStatus.connected;
+      const storageHealthy = !storageStatus || !storageStatus.configured || storageStatus.connected;
       const overallStatus = dbHealthy && storageHealthy ? 'ok' : 'degraded';
 
       return sendSuccess(res, 200, 'System health retrieved', {
@@ -259,13 +263,15 @@ export function createBackendApp(deps: BackendDependencies): Express {
   // ==========================================
   v1.get('/dashboard/overview', requireAdmin, async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const [allRestaurants, totalMenus, recentUpdates, recentActivities, subscriptions] = await Promise.all([
-        repo.listRestaurants({ page: 1, limit: 100 }),
-        repo.countAllMenus(),
-        repo.listRecentMenuUpdates(6),
-        repo.listRecentActivities(10),
-        repo.listSubscriptions(),
-      ]);
+      const [allRestaurants, totalMenus, recentUpdates, recentActivities, subscriptions, settings] =
+        await Promise.all([
+          repo.listRestaurants({ page: 1, limit: 100 }),
+          repo.countAllMenus(),
+          repo.listRecentMenuUpdates(6),
+          repo.listRecentActivities(10),
+          repo.listSubscriptions(),
+          repo.getSettings(),
+        ]);
 
       const totalRestaurants = allRestaurants.total;
       const activeRestaurants = allRestaurants.items.filter((r) => r.status === 'ACTIVE').length;
@@ -288,6 +294,8 @@ export function createBackendApp(deps: BackendDependencies): Express {
           totalMenuUploads: totalMenus,
           activeSubscriptions,
         },
+        pollingIntervalMs: settings.pollingIntervalMs,
+        restaurants: allRestaurants.items.slice(0, 20),
         recentMenuUpdates: resolvedUpdates,
         recentActivities,
       });

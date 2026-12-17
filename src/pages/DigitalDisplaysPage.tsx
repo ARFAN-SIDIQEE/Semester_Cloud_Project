@@ -27,6 +27,13 @@ export function DigitalDisplaysPage() {
 
       const resolved = await Promise.all(
         list.map(async (restaurant) => {
+          const canPreview =
+            restaurant.status === 'ACTIVE' &&
+            restaurant.subscriptionStatus === 'ACTIVE' &&
+            restaurant.currentMenuVersion > 0;
+          if (!canPreview) {
+            return { restaurant, display: null };
+          }
           try {
             const dispRes = await apiClient.get<ApiSuccessEnvelope<DisplayPayload>>(
               `/display/${restaurant.restaurantId}`,

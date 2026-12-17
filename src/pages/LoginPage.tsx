@@ -19,7 +19,7 @@ export function LoginPage() {
 
   React.useEffect(() => {
     let active = true;
-    fetch('/api/v1/health')
+    fetch('/api/v1/health?scope=db')
       .then((r) => r.json())
       .then((json) => {
         if (!active) return;

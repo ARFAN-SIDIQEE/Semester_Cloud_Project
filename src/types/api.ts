@@ -107,6 +107,8 @@ export interface DashboardOverview {
     totalMenuUploads: number;
     activeSubscriptions: number;
   };
+  pollingIntervalMs?: number;
+  restaurants?: Restaurant[];
   recentMenuUpdates: MenuHistoryItem[];
   recentActivities: ActivityLog[];
 }
