@@ -158,6 +158,8 @@ export function sanitizeDbErrorMessage(err: unknown): string {
 
 export class MongoDataRepository implements IDataRepository {
   private lastError: string | null;
+  private reconnectInFlight: Promise<boolean> | null = null;
+  private lastReconnectAttemptAt = 0;
 
   constructor(initialError: string | null = null) {
     this.lastError = initialError;
@@ -184,8 +186,43 @@ export class MongoDataRepository implements IDataRepository {
     };
   }
 
+  async tryReconnect(timeoutMs = 3000): Promise<boolean> {
+    if (mongoose.connection.readyState === 1) {
+      this.lastError = null;
+      return true;
+    }
+    if (!appConfig.mongodbUri) return false;
+    if (this.reconnectInFlight) {
+      return this.reconnectInFlight;
+    }
+    const now = Date.now();
+    if (now - this.lastReconnectAttemptAt < 5000) {
+      return false;
+    }
+    this.lastReconnectAttemptAt = now;
+    this.reconnectInFlight = (async () => {
+      try {
+        await mongoose.connect(appConfig.mongodbUri, {
+          serverSelectionTimeoutMS: timeoutMs,
+          family: 4,
+        });
+        this.lastError = null;
+        return true;
+      } catch (err) {
+        this.lastError = sanitizeDbErrorMessage(err);
+        return false;
+      } finally {
+        this.reconnectInFlight = null;
+      }
+    })();
+    return this.reconnectInFlight;
+  }
+
   async checkHealth(): Promise<DatabaseStatusInfo> {
     const started = Date.now();
+    if (mongoose.connection.readyState !== 1) {
+      await this.tryReconnect(2500);
+    }
     if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
       return {
         driver: 'mongodb-atlas',
@@ -1247,16 +1284,11 @@ export async function initializeDatabaseRepository(options?: {
           clearInterval(retryTimer);
           return;
         }
-        try {
-          await mongoose.connect(appConfig.mongodbUri, {
-            serverSelectionTimeoutMS: 5000,
-            family: 4,
-          });
+        const ok = await mongoRepo.tryReconnect(4000);
+        if (ok) {
           clearInterval(retryTimer);
-        } catch (retryErr) {
-          mongoRepo.setLastError(sanitizeDbErrorMessage(retryErr));
         }
-      }, 30000);
+      }, 10000);
       retryTimer.unref();
 
       return mongoRepo;
