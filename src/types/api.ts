@@ -99,6 +99,127 @@ export interface ActivityLog {
   createdAt: string;
 }
 
+export type DisplayTheme = 'dark' | 'warm' | 'light';
+export type CustomerStatus = 'ACTIVE' | 'DISABLED';
+export type PlanDurationMonths = 1 | 3 | 6 | 12;
+export type PaymentStatus = 'PAID' | 'PENDING' | 'OVERDUE';
+export type SubscriptionPlanStatus = 'ACTIVE' | 'EXPIRED' | 'PENDING' | 'CANCELLED';
+
+export interface CustomerUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'CUSTOMER';
+  restaurantId: string;
+  restaurantName?: string;
+  status: CustomerStatus;
+  lastLoginAt?: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RestaurantProfile {
+  id: string;
+  restaurantId: string;
+  tagline: string;
+  description: string;
+  backgroundImageUrl: string | null;
+  backgroundObjectKey: string | null;
+  backgroundStorageProvider: 'aws-s3' | 'local-fallback' | null;
+  displayTheme: DisplayTheme;
+  dynamicMenuVersion: number;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicCategory {
+  id: string;
+  restaurantId: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  isActive: boolean;
+  itemCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicMenuItem {
+  id: string;
+  restaurantId: string;
+  categoryId: string;
+  categoryName?: string;
+  name: string;
+  description: string;
+  price: number;
+  currency: string;
+  imageUrl: string | null;
+  imageObjectKey: string | null;
+  imageStorageProvider: 'aws-s3' | 'local-fallback' | null;
+  enabled: boolean;
+  featured: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  restaurantId: string;
+  restaurantName: string;
+  durationMonths: PlanDurationMonths;
+  amount: number;
+  currency: string;
+  paymentStatus: PaymentStatus;
+  status: SubscriptionPlanStatus;
+  startDate: string;
+  expiryDate: string;
+  action: 'CREATE' | 'RENEW' | 'EXTEND';
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscriptionSummary {
+  totalRestaurants: number;
+  activeSubscriptions: number;
+  expiredSubscriptions: number;
+  pendingPayments: number;
+  expiringSoon: number;
+  pausedSubscriptions: number;
+}
+
+export interface EffectiveSubscriptionInfo {
+  hasTimedPlan: boolean;
+  effectiveStatus: 'ACTIVE' | 'EXPIRED' | 'PENDING' | 'PAUSED';
+  isExpired: boolean;
+  isPending: boolean;
+  isExpiringSoon: boolean;
+  daysRemaining: number | null;
+  latestPlan: SubscriptionPlan | null;
+}
+
+export interface CustomerDashboardPayload {
+  customer: CustomerUser;
+  restaurant: Restaurant;
+  profile: RestaurantProfile;
+  stats: {
+    totalCategories: number;
+    totalItems: number;
+    enabledItems: number;
+    disabledItems: number;
+  };
+  subscription: EffectiveSubscriptionInfo;
+  subscriptionHistory: SubscriptionPlan[];
+  displayAvailable: boolean;
+  displayUrl: string;
+  hasUploadedBoard: boolean;
+  pollingIntervalMs: number;
+}
+
 export interface DashboardOverview {
   stats: {
     totalRestaurants: number;
@@ -107,6 +228,7 @@ export interface DashboardOverview {
     totalMenuUploads: number;
     activeSubscriptions: number;
   };
+  subscriptionSummary?: SubscriptionSummary;
   pollingIntervalMs?: number;
   restaurants?: Restaurant[];
   recentMenuUpdates: MenuHistoryItem[];
@@ -117,7 +239,12 @@ export interface DisplayPayload {
   restaurantId: string;
   restaurantName: string;
   available: boolean;
-  reason: 'ACTIVE_MENU' | 'NO_MENU_UPLOADED' | 'SUBSCRIPTION_INACTIVE' | 'RESTAURANT_INACTIVE';
+  reason:
+    | 'ACTIVE_MENU'
+    | 'NO_MENU_UPLOADED'
+    | 'SUBSCRIPTION_EXPIRED'
+    | 'SUBSCRIPTION_INACTIVE'
+    | 'RESTAURANT_INACTIVE';
   subscriptionStatus: SubscriptionStatus;
   restaurantStatus: RestaurantStatus;
   pollingIntervalMs: number;
@@ -128,14 +255,24 @@ export interface DisplayPayload {
     mimeType: string;
     uploadedAt: string;
   } | null;
+  profile?: RestaurantProfile | null;
+  categories?: DynamicCategory[];
+  dynamicItems?: DynamicMenuItem[];
+  dynamicMenuVersion?: number;
 }
 
 export interface DisplayVersionPayload {
   restaurantId: string;
   available: boolean;
+  reason?:
+    | 'ACTIVE_MENU'
+    | 'SUBSCRIPTION_EXPIRED'
+    | 'SUBSCRIPTION_INACTIVE'
+    | 'RESTAURANT_INACTIVE';
   subscriptionStatus: SubscriptionStatus;
   restaurantStatus: RestaurantStatus;
   version: number;
+  dynamicMenuVersion?: number;
   lastMenuUpdatedAt: string | null;
   pollingIntervalMs: number;
 }
@@ -175,3 +312,4 @@ export interface SystemSettingsPayload {
     };
   };
 }
+

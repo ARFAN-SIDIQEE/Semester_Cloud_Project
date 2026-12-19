@@ -2,6 +2,12 @@ export type RestaurantStatus = 'ACTIVE' | 'INACTIVE';
 export type SubscriptionStatus = 'ACTIVE' | 'INACTIVE';
 export type MenuStatus = 'ACTIVE' | 'INACTIVE';
 export type AdminRole = 'ADMIN';
+export type UserRole = 'ADMIN' | 'CUSTOMER';
+export type CustomerStatus = 'ACTIVE' | 'DISABLED';
+export type PlanDurationMonths = 1 | 3 | 6 | 12;
+export type PaymentStatus = 'PAID' | 'PENDING' | 'OVERDUE';
+export type SubscriptionPlanStatus = 'ACTIVE' | 'EXPIRED' | 'PENDING' | 'CANCELLED';
+export type DisplayTheme = 'dark' | 'warm' | 'light';
 
 export interface AdminRecord {
   id: string;
@@ -10,6 +16,20 @@ export interface AdminRecord {
   passwordHash: string;
   role: AdminRole;
   lastLoginAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerRecord {
+  id: string;
+  email: string;
+  name: string;
+  passwordHash: string;
+  role: 'CUSTOMER';
+  restaurantId: string;
+  status: CustomerStatus;
+  lastLoginAt?: string | null;
+  createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -26,6 +46,70 @@ export interface RestaurantRecord {
   subscriptionStatus: SubscriptionStatus;
   currentMenuVersion: number;
   lastMenuUpdatedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RestaurantProfileRecord {
+  id: string;
+  restaurantId: string;
+  tagline: string;
+  description: string;
+  backgroundImageUrl: string | null;
+  backgroundObjectKey: string | null;
+  backgroundStorageProvider: 'aws-s3' | 'local-fallback' | null;
+  displayTheme: DisplayTheme;
+  dynamicMenuVersion: number;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicCategoryRecord {
+  id: string;
+  restaurantId: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  isActive: boolean;
+  itemCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicMenuItemRecord {
+  id: string;
+  restaurantId: string;
+  categoryId: string;
+  categoryName?: string;
+  name: string;
+  description: string;
+  price: number;
+  currency: string;
+  imageUrl: string | null;
+  imageObjectKey: string | null;
+  imageStorageProvider: 'aws-s3' | 'local-fallback' | null;
+  enabled: boolean;
+  featured: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SubscriptionPlanRecord {
+  id: string;
+  restaurantId: string;
+  restaurantName: string;
+  durationMonths: PlanDurationMonths;
+  amount: number;
+  currency: string;
+  paymentStatus: PaymentStatus;
+  status: SubscriptionPlanStatus;
+  startDate: string;
+  expiryDate: string;
+  action: 'CREATE' | 'RENEW' | 'EXTEND';
+  notes: string;
+  createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -98,3 +182,4 @@ export interface SystemSettingsRecord {
   updatedBy: string;
   updatedAt: string;
 }
+

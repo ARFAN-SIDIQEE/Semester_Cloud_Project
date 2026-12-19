@@ -40,6 +40,13 @@ export interface IStorageService {
     mimeType: 'image/png' | 'image/jpeg';
     buffer: Buffer;
   }): Promise<StoredObjectResult>;
+  uploadImage(params: {
+    folder: 'backgrounds' | 'items';
+    restaurantId: string;
+    fileName: string;
+    mimeType: 'image/png' | 'image/jpeg';
+    buffer: Buffer;
+  }): Promise<StoredObjectResult>;
   getRetrievalUrl(objectKey: string): Promise<string>;
   deleteObject(objectKey: string): Promise<void>;
   readLocalObjectStream?(objectKey: string): { fullPath: string; exists: boolean } | null;
@@ -163,6 +170,46 @@ export class AwsS3StorageService implements IStorageService {
     };
   }
 
+  async uploadImage(params: {
+    folder: 'backgrounds' | 'items';
+    restaurantId: string;
+    fileName: string;
+    mimeType: 'image/png' | 'image/jpeg';
+    buffer: Buffer;
+  }): Promise<StoredObjectResult> {
+    const safeName = sanitizeFileName(params.fileName);
+    const objectKey = `${params.folder}/${params.restaurantId}/${Date.now()}-${safeName}`;
+
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: objectKey,
+          Body: params.buffer,
+          ContentType: params.mimeType,
+          CacheControl: 'public, max-age=31536000, immutable',
+          Metadata: {
+            restaurantId: params.restaurantId,
+            folder: params.folder,
+          },
+        }),
+      );
+    } catch (err) {
+      throw new AppError(
+        502,
+        'S3_UPLOAD_FAILED',
+        `Cloud object storage upload failed: ${(err as Error).message}`,
+      );
+    }
+
+    const retrievalUrl = await this.getRetrievalUrl(objectKey);
+    return {
+      objectKey,
+      provider: 'aws-s3',
+      retrievalUrl,
+    };
+  }
+
   async getRetrievalUrl(objectKey: string): Promise<string> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
@@ -216,6 +263,33 @@ export class LocalFallbackStorageService implements IStorageService {
   }): Promise<StoredObjectResult> {
     const safeName = sanitizeFileName(params.fileName);
     const objectKey = `menus/${params.restaurantId}/v${params.version}-${Date.now()}-${safeName}`;
+    const targetPath = resolveSafeSubpath(this.baseDir, objectKey);
+    if (!targetPath) {
+      throw new AppError(400, 'INVALID_OBJECT_KEY', 'Unsafe storage object path');
+    }
+
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(targetPath, params.buffer);
+
+    return {
+      objectKey,
+      provider: 'local-fallback',
+      retrievalUrl: `/api/v1/storage/objects/${encodeURIComponent(objectKey)}`,
+    };
+  }
+
+  async uploadImage(params: {
+    folder: 'backgrounds' | 'items';
+    restaurantId: string;
+    fileName: string;
+    mimeType: 'image/png' | 'image/jpeg';
+    buffer: Buffer;
+  }): Promise<StoredObjectResult> {
+    const safeName = sanitizeFileName(params.fileName);
+    const objectKey = `${params.folder}/${params.restaurantId}/${Date.now()}-${safeName}`;
     const targetPath = resolveSafeSubpath(this.baseDir, objectKey);
     if (!targetPath) {
       throw new AppError(400, 'INVALID_OBJECT_KEY', 'Unsafe storage object path');

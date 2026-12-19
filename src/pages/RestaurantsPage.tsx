@@ -1,4 +1,13 @@
-import { Edit2, ExternalLink, Eye, FileImage, Plus, Search, X } from 'lucide-react';
+import {
+  Edit2,
+  ExternalLink,
+  Eye,
+  FileImage,
+  Plus,
+  QrCode,
+  Search,
+  X,
+} from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { StatusText } from '../components/StatusText';
@@ -172,35 +181,61 @@ export function RestaurantsPage() {
     }
   };
 
+  const activeCount = restaurants.filter((r) => r.status === 'ACTIVE').length;
+  const subCount = restaurants.filter((r) => r.subscriptionStatus === 'ACTIVE').length;
+  const withMenuCount = restaurants.filter((r) => r.currentMenuVersion > 0).length;
+
   return (
     <div className="space-y-5">
-      {/* Toolbar */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-[#EFEFEF] bg-white p-4 shadow-[0_2px_10px_rgba(17,24,39,0.03)] sm:flex-row sm:items-center sm:justify-between">
+      {/* Unboxed Summary Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F6B7A] tabular-nums">
+          <span>{restaurants.length} Showing</span>
+          <span aria-hidden="true">·</span>
+          <span>{activeCount} Active</span>
+          <span aria-hidden="true">·</span>
+          <span>{subCount} Subscribed</span>
+          <span aria-hidden="true">·</span>
+          <span>{withMenuCount} With Menu Board</span>
+        </div>
+
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214] transition-colors whitespace-nowrap shrink-0"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Add Restaurant</span>
+        </button>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E6E8EC] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-3">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6F767E]" />
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5F6B7A]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search ID, name, or email..."
-              className="w-full rounded-xl border border-[#EFEFEF] bg-[#F8F9FA] py-2 pl-9 pr-3 text-sm text-[#1A1D1F] focus:border-[#E56B4E] focus:bg-white focus:outline-none"
+              className="h-10 w-full rounded-lg border border-[#E6E8EC] bg-[#F5F6F8] pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#5F6B7A] focus:border-[#D9531E] focus:bg-white focus:outline-none transition-colors"
             />
           </div>
 
-          <div className="flex items-center gap-1 rounded-full bg-[#F8F9FA] p-1 border border-[#EFEFEF]">
+          <div className="inline-flex items-center rounded-lg bg-[#F5F6F8] p-1 border border-[#E6E8EC]">
             {(['ALL', 'ACTIVE', 'INACTIVE'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setStatusFilter(tab)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                   statusFilter === tab
-                    ? 'bg-[#E56B4E] text-white'
-                    : 'text-[#6F767E] hover:text-[#1A1D1F]'
+                    ? 'bg-white text-[#111827] shadow-xs'
+                    : 'text-[#5F6B7A] hover:text-[#111827]'
                 }`}
               >
-                {tab === 'ALL' ? 'All Status' : tab === 'ACTIVE' ? 'Active' : 'Inactive'}
+                {tab === 'ALL' ? 'All' : tab === 'ACTIVE' ? 'Active' : 'Inactive'}
               </button>
             ))}
           </div>
@@ -209,51 +244,66 @@ export function RestaurantsPage() {
             value={subFilter}
             onChange={(e) => setSubFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
             aria-label="Filter by subscription status"
-            className="rounded-xl border border-[#EFEFEF] bg-white px-3 py-2 text-xs font-medium text-[#1A1D1F] focus:border-[#E56B4E] focus:outline-none"
+            className="h-10 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#111827] focus:border-[#D9531E] focus:outline-none"
           >
             <option value="ALL">All Subscriptions</option>
             <option value="ACTIVE">Subscribed Only</option>
-            <option value="INACTIVE">Unsubscribed Only</option>
+            <option value="INACTIVE">Paused Only</option>
           </select>
         </div>
-
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Add Restaurant</span>
-        </button>
       </div>
 
       {error && (
-        <div className="rounded-2xl border border-[#FCE8E6] bg-[#FCE8E6]/60 px-4 py-3 text-sm text-[#D93025]">
-          {error}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#B91C1C]">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={fetchRestaurants}
+            className="h-8 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-[#B91C1C] hover:bg-red-50 transition-colors"
+          >
+            Try Again
+          </button>
         </div>
       )}
 
-      {/* Restaurants Table */}
-      <div className="rounded-2xl border border-[#EFEFEF] bg-white shadow-[0_2px_10px_rgba(17,24,39,0.03)] overflow-hidden">
+      {/* Directory Table */}
+      <div className="rounded-xl border border-[#E6E8EC] bg-white overflow-hidden">
         {loading ? (
           <div className="p-6 space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-12 w-full rounded bg-slate-100 animate-pulse" />
+              <div key={i} className="h-12 w-full rounded-lg bg-[#F5F6F8] animate-pulse" />
             ))}
+          </div>
+        ) : error ? (
+          <div className="p-12 text-center">
+            <p className="font-display text-base font-semibold text-[#111827]">
+              Unable to load restaurants
+            </p>
+            <p className="mt-1 text-sm text-[#5F6B7A]">
+              Please check your connection and retry loading the directory.
+            </p>
+            <button
+              type="button"
+              onClick={fetchRestaurants}
+              className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214]"
+            >
+              <span>Retry</span>
+            </button>
           </div>
         ) : restaurants.length === 0 ? (
           <div className="p-12 text-center">
-            <p className="text-sm font-semibold text-slate-800">No restaurants found</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Add your first restaurant to automatically generate its sequential identifier (e.g.
-              REST001).
+            <p className="font-display text-base font-semibold text-[#111827]">
+              No restaurants found
+            </p>
+            <p className="mt-1 text-sm text-[#5F6B7A]">
+              Add your first location to automatically assign its sequential ID (e.g. REST001).
             </p>
             <button
               type="button"
               onClick={openCreateModal}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E]"
+              className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214]"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-4 w-4" />
               <span>Add Restaurant</span>
             </button>
           </div>
@@ -261,24 +311,24 @@ export function RestaurantsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                  <th className="px-5 py-3">Restaurant ID</th>
-                  <th className="px-4 py-3">Restaurant & Contact</th>
+                <tr className="border-b border-[#E6E8EC] bg-[#F5F6F8]/70 text-xs font-medium text-[#5F6B7A]">
+                  <th className="px-6 py-3">ID</th>
+                  <th className="px-4 py-3">Location & Contact</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Subscription</th>
-                  <th className="px-4 py-3">Menu Version</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3 text-right">Menu Board</th>
+                  <th className="px-6 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#E6E8EC]">
                 {restaurants.map((r) => (
-                  <tr key={r.restaurantId} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3.5 font-mono text-xs font-semibold text-slate-900">
+                  <tr key={r.restaurantId} className="hover:bg-[#F5F6F8]/70 transition-colors">
+                    <td className="px-6 py-3.5 font-mono text-xs font-semibold text-[#111827] whitespace-nowrap">
                       {r.restaurantId}
                     </td>
-                    <td className="px-4 py-3.5">
-                      <p className="font-medium text-slate-900">{r.name}</p>
-                      <p className="text-xs text-slate-500">
+                    <td className="px-4 py-3.5 min-w-[220px]">
+                      <p className="font-semibold text-[#111827]">{r.name}</p>
+                      <p className="mt-0.5 text-xs text-[#5F6B7A]">
                         {r.contactPerson} · {r.email} · {r.phone}
                       </p>
                     </td>
@@ -286,17 +336,21 @@ export function RestaurantsPage() {
                       <StatusText status={r.status} />
                     </td>
                     <td className="px-4 py-3.5">
-                      <StatusText status={r.subscriptionStatus} />
+                      <StatusText
+                        status={r.subscriptionStatus}
+                        activeLabel="Subscribed"
+                        inactiveLabel="Paused"
+                      />
                     </td>
-                    <td className="px-4 py-3.5 font-mono text-xs text-slate-700 tabular-nums">
-                      {r.currentMenuVersion > 0 ? `v${r.currentMenuVersion}` : 'No menu'}
+                    <td className="px-4 py-3.5 text-right font-mono text-xs text-[#111827] tabular-nums whitespace-nowrap">
+                      {r.currentMenuVersion > 0 ? `v${r.currentMenuVersion}` : '—'}
                     </td>
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center justify-end gap-2">
+                    <td className="px-6 py-3.5">
+                      <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => openDetails(r.restaurantId)}
-                          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
                           title="View Details"
                           aria-label={`View details for ${r.name}`}
                         >
@@ -305,25 +359,33 @@ export function RestaurantsPage() {
                         <button
                           type="button"
                           onClick={() => openEditModal(r)}
-                          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
                           title="Edit Restaurant"
                           aria-label={`Edit ${r.name}`}
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </button>
                         <Link
-                          to={`/admin/menus?restaurantId=${r.restaurantId}`}
-                          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                          title="Manage Menu"
-                          aria-label={`Manage menu for ${r.name}`}
+                          to={`/admin/menus?restaurantId=${encodeURIComponent(r.restaurantId)}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
+                          title="Manage Menu Board"
+                          aria-label={`Manage menu board for ${r.name}`}
                         >
                           <FileImage className="h-3.5 w-3.5" />
+                        </Link>
+                        <Link
+                          to={`/admin/qr-codes?restaurantId=${encodeURIComponent(r.restaurantId)}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
+                          title="QR Code"
+                          aria-label={`Open QR code for ${r.name}`}
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
                         </Link>
                         <a
                           href={`/display/${r.restaurantId}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E6E8EC] text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
                           title="Open Customer Display"
                           aria-label={`Open customer display for ${r.name}`}
                         >
@@ -332,7 +394,7 @@ export function RestaurantsPage() {
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(r)}
-                          className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap"
+                          className="ml-1 h-8 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-medium text-[#111827] hover:bg-[#F5F6F8] whitespace-nowrap"
                         >
                           {r.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                         </button>
@@ -349,28 +411,28 @@ export function RestaurantsPage() {
       {/* Create / Edit Modal */}
       {modalMode && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/45 backdrop-blur-[2px] p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+          <div className="w-full max-w-lg rounded-xl border border-[#E6E8EC] bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between border-b border-[#E6E8EC] pb-4">
               <div>
-                <h3 className="font-display text-lg font-semibold text-slate-900">
+                <h3 className="font-display text-lg font-bold text-[#111827]">
                   {modalMode === 'create'
                     ? 'Register New Restaurant'
                     : `Edit Restaurant (${editingId})`}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-[#5F6B7A]">
                   {modalMode === 'create'
-                    ? 'A unique sequential ID (e.g. REST001) will be assigned automatically.'
-                    : 'Update restaurant profile information.'}
+                    ? 'A sequential identifier (e.g. REST001) is assigned automatically.'
+                    : 'Update location contact and profile details.'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalMode(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1.5 text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
@@ -378,86 +440,92 @@ export function RestaurantsPage() {
             </div>
 
             {submitError && (
-              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#B91C1C]">
                 {submitError}
               </div>
             )}
 
             <form onSubmit={handleSaveForm} className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700">Restaurant Name</label>
+                <label className="block text-xs font-semibold text-[#111827]">
+                  Restaurant Name
+                </label>
                 <input
                   type="text"
                   value={form.name}
                   onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  placeholder="ABC Restaurant"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  placeholder="Harbor Kitchen"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                 />
-                {formErrors.name && <p className="mt-1 text-xs text-red-600">{formErrors.name}</p>}
+                {formErrors.name && (
+                  <p className="mt-1 text-xs text-[#B91C1C]">{formErrors.name}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Contact Person</label>
+                  <label className="block text-xs font-semibold text-[#111827]">
+                    Contact Person
+                  </label>
                   <input
                     type="text"
                     value={form.contactPerson}
                     onChange={(e) => setForm((f) => ({ ...f, contactPerson: e.target.value }))}
                     placeholder="Alex Rivera"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                   />
                   {formErrors.contactPerson && (
-                    <p className="mt-1 text-xs text-red-600">{formErrors.contactPerson}</p>
+                    <p className="mt-1 text-xs text-[#B91C1C]">{formErrors.contactPerson}</p>
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700">Phone Number</label>
+                  <label className="block text-xs font-semibold text-[#111827]">Phone Number</label>
                   <input
                     type="text"
                     value={form.phone}
                     onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
                     placeholder="+1 555 234 5678"
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                   />
                   {formErrors.phone && (
-                    <p className="mt-1 text-xs text-red-600">{formErrors.phone}</p>
+                    <p className="mt-1 text-xs text-[#B91C1C]">{formErrors.phone}</p>
                   )}
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700">Email Address</label>
+                <label className="block text-xs font-semibold text-[#111827]">Email Address</label>
                 <input
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                  placeholder="manager@abcrestaurant.com"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  placeholder="manager@harborkitchen.com"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                 />
                 {formErrors.email && (
-                  <p className="mt-1 text-xs text-red-600">{formErrors.email}</p>
+                  <p className="mt-1 text-xs text-[#B91C1C]">{formErrors.email}</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700">Address</label>
+                <label className="block text-xs font-semibold text-[#111827]">Street Address</label>
                 <input
                   type="text"
                   value={form.address}
                   onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
                   placeholder="120 Market Street, Suite 400"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                 />
                 {formErrors.address && (
-                  <p className="mt-1 text-xs text-red-600">{formErrors.address}</p>
+                  <p className="mt-1 text-xs text-[#B91C1C]">{formErrors.address}</p>
                 )}
               </div>
 
               {modalMode === 'create' && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">
+                    <label className="block text-xs font-semibold text-[#111827]">
                       Initial Status
                     </label>
                     <select
@@ -465,14 +533,14 @@ export function RestaurantsPage() {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, status: e.target.value as RestaurantStatus }))
                       }
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                     >
                       <option value="ACTIVE">Active</option>
                       <option value="INACTIVE">Inactive</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700">
+                    <label className="block text-xs font-semibold text-[#111827]">
                       Initial Subscription
                     </label>
                     <select
@@ -483,7 +551,7 @@ export function RestaurantsPage() {
                           subscriptionStatus: e.target.value as SubscriptionStatus,
                         }))
                       }
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                     >
                       <option value="ACTIVE">Active</option>
                       <option value="INACTIVE">Inactive</option>
@@ -492,18 +560,18 @@ export function RestaurantsPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-3 border-t border-[#E6E8EC] pt-4">
                 <button
                   type="button"
                   onClick={() => setModalMode(null)}
-                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="h-10 rounded-lg border border-[#E6E8EC] bg-white px-4 text-sm font-medium text-[#111827] hover:bg-[#F5F6F8]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-xl bg-[#E56B4E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#D45B3E] disabled:opacity-60"
+                  className="h-10 rounded-lg bg-[#D9531E] px-5 text-sm font-semibold text-white hover:bg-[#B84214] disabled:opacity-60"
                 >
                   {submitting
                     ? 'Saving...'
@@ -517,31 +585,31 @@ export function RestaurantsPage() {
         </div>
       )}
 
-      {/* View Restaurant Details Modal */}
+      {/* Details Modal */}
       {(detailRestaurant || detailLoading) && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/45 backdrop-blur-[2px] p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-6 shadow-lg max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-xl rounded-xl border border-[#E6E8EC] bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
             {detailLoading || !detailRestaurant ? (
-              <div className="py-10 text-center text-sm text-slate-500">Loading details...</div>
+              <div className="py-10 text-center text-sm text-[#5F6B7A]">Loading details...</div>
             ) : (
               <>
-                <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+                <div className="flex items-start justify-between border-b border-[#E6E8EC] pb-4">
                   <div>
-                    <p className="font-mono text-xs font-semibold text-slate-500">
+                    <p className="font-mono text-xs font-semibold text-[#5F6B7A]">
                       {detailRestaurant.restaurantId}
                     </p>
-                    <h3 className="mt-0.5 font-display text-lg font-bold text-slate-900">
+                    <h3 className="mt-0.5 font-display text-xl font-bold text-[#111827]">
                       {detailRestaurant.name}
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDetailRestaurant(null)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="rounded-lg p-1.5 text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
                     aria-label="Close details"
                   >
                     <X className="h-4 w-4" />
@@ -550,51 +618,51 @@ export function RestaurantsPage() {
 
                 <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
                   <div>
-                    <dt className="text-xs text-slate-500">Contact Person</dt>
-                    <dd className="mt-0.5 font-medium text-slate-900">
+                    <dt className="text-xs text-[#5F6B7A]">Contact Person</dt>
+                    <dd className="mt-0.5 font-medium text-[#111827]">
                       {detailRestaurant.contactPerson}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Email</dt>
-                    <dd className="mt-0.5 font-medium text-slate-900">{detailRestaurant.email}</dd>
+                    <dt className="text-xs text-[#5F6B7A]">Email</dt>
+                    <dd className="mt-0.5 font-medium text-[#111827]">{detailRestaurant.email}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Phone</dt>
-                    <dd className="mt-0.5 font-mono text-xs text-slate-900">
+                    <dt className="text-xs text-[#5F6B7A]">Phone</dt>
+                    <dd className="mt-0.5 font-mono text-xs text-[#111827] tabular-nums">
                       {detailRestaurant.phone}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Dedicated Display URL</dt>
-                    <dd className="mt-0.5 font-mono text-xs text-slate-900">
+                    <dt className="text-xs text-[#5F6B7A]">Display URL</dt>
+                    <dd className="mt-0.5 font-mono text-xs text-[#111827]">
                       /display/{detailRestaurant.restaurantId}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-xs text-slate-500">Address</dt>
-                    <dd className="mt-0.5 text-slate-900">{detailRestaurant.address}</dd>
+                    <dt className="text-xs text-[#5F6B7A]">Address</dt>
+                    <dd className="mt-0.5 text-[#111827]">{detailRestaurant.address}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Created Date</dt>
-                    <dd className="mt-0.5 font-mono text-xs text-slate-700">
+                    <dt className="text-xs text-[#5F6B7A]">Created</dt>
+                    <dd className="mt-0.5 font-mono text-xs text-[#5F6B7A] tabular-nums">
                       {formatTimestamp(detailRestaurant.createdAt)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">Last Menu Update</dt>
-                    <dd className="mt-0.5 font-mono text-xs text-slate-700">
+                    <dt className="text-xs text-[#5F6B7A]">Last Menu Update</dt>
+                    <dd className="mt-0.5 font-mono text-xs text-[#5F6B7A] tabular-nums">
                       {formatTimestamp(detailRestaurant.lastMenuUpdatedAt)}
                     </dd>
                   </div>
                 </dl>
 
                 {detailMenu && (
-                  <div className="mt-6 border-t border-slate-200 pt-5">
-                    <p className="text-xs font-medium text-slate-500">
-                      Active Menu (v{detailMenu.version})
+                  <div className="mt-6 border-t border-[#E6E8EC] pt-5">
+                    <p className="text-xs font-medium text-[#5F6B7A]">
+                      Active Menu Board (v{detailMenu.version})
                     </p>
-                    <div className="mt-2 overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
+                    <div className="mt-2 overflow-hidden rounded-lg border border-[#E6E8EC] bg-[#111827]">
                       <img
                         src={detailMenu.imageUrl}
                         alt={`${detailRestaurant.name} menu`}
@@ -604,6 +672,23 @@ export function RestaurantsPage() {
                     </div>
                   </div>
                 )}
+
+                <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[#E6E8EC] pt-4">
+                  <Link
+                    to={`/admin/menus?restaurantId=${encodeURIComponent(detailRestaurant.restaurantId)}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#D9531E] px-3.5 text-xs font-semibold text-white hover:bg-[#B84214]"
+                  >
+                    <FileImage className="h-3.5 w-3.5" />
+                    <span>Menu Boards</span>
+                  </Link>
+                  <Link
+                    to={`/admin/qr-codes?restaurantId=${encodeURIComponent(detailRestaurant.restaurantId)}`}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6E8EC] px-3.5 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8]"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>QR Code</span>
+                  </Link>
+                </div>
               </>
             )}
           </div>

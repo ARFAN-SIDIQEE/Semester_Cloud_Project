@@ -1,25 +1,44 @@
-import { ArrowUpRight, MoreVertical, Plus, RefreshCw, Store } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarClock,
+  CheckCircle2,
+  CreditCard,
+  FileImage,
+  Monitor,
+  Plus,
+  QrCode,
+  RefreshCw,
+  ShieldAlert,
+  Store,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { StatusText } from '../components/StatusText';
 import { apiClient, extractApiErrorMessage } from '../services/apiClient';
 import type { ApiSuccessEnvelope, DashboardOverview, Restaurant } from '../types/api';
 import { formatBytes, formatTimestamp } from '../validators/clientValidators';
 
 type ChartMode = 'venue' | 'timeline';
 type TableFilter = 'ALL' | 'UPLOAD' | 'REPLACE';
-type OverviewScope = 'all' | 'active' | 'paused';
 
 function getVenueInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
-  return name.slice(0, 2).toUpperCase() || 'RS';
-}
-
-function getActorInitials(email: string): string {
-  const local = email.split('@')[0] || 'AD';
-  return local.slice(0, 2).toUpperCase();
+  return name.slice(0, 2).toUpperCase() || 'MC';
 }
 
 export function OverviewPage() {
@@ -33,7 +52,6 @@ export function OverviewPage() {
 
   const [chartMode, setChartMode] = useState<ChartMode>('venue');
   const [tableFilter, setTableFilter] = useState<TableFilter>('ALL');
-  const [scopeFilter, setScopeFilter] = useState<OverviewScope>('all');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -64,85 +82,74 @@ export function OverviewPage() {
     return data.recentMenuUpdates.filter((item) => item.action === tableFilter);
   }, [data, tableFilter]);
 
-  const venueChartBars = useMemo(() => {
+  const venueChartData = useMemo(() => {
     const sorted = [...restaurants]
       .sort((a, b) => b.currentMenuVersion - a.currentMenuVersion)
       .slice(0, 8);
-    const maxVal = Math.max(1, ...sorted.map((r) => r.currentMenuVersion));
+    const maxVal = Math.max(0, ...sorted.map((r) => r.currentMenuVersion));
     return sorted.map((r) => ({
-      key: r.restaurantId,
-      label: r.restaurantId,
-      tooltip: `${r.name} · v${r.currentMenuVersion}`,
+      name: r.restaurantId,
+      fullName: r.name,
       value: r.currentMenuVersion,
-      heightPct: r.currentMenuVersion > 0 ? Math.max(22, Math.round((r.currentMenuVersion / maxVal) * 100)) : 12,
-      isPeak: r.currentMenuVersion > 0 && r.currentMenuVersion === maxVal,
+      isPeak: maxVal > 0 && r.currentMenuVersion === maxVal,
     }));
   }, [restaurants]);
 
-  const timelineChartBars = useMemo(() => {
-    const days: { key: string; label: string; count: number }[] = [];
+  const timelineChartData = useMemo(() => {
+    const days: { key: string; name: string; fullName: string; value: number }[] = [];
     const now = new Date();
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(now.getDate() - i);
       const key = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString(undefined, { weekday: 'short' });
-      days.push({ key, label, count: 0 });
+      const name = d.toLocaleDateString(undefined, { weekday: 'short' });
+      const fullName = d.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      });
+      days.push({ key, name, fullName, value: 0 });
     }
     if (data) {
       for (const item of data.recentMenuUpdates) {
         const dayKey = new Date(item.uploadedAt).toISOString().slice(0, 10);
         const match = days.find((d) => d.key === dayKey);
-        if (match) match.count += 1;
+        if (match) match.value += 1;
       }
     }
-    const maxCount = Math.max(1, ...days.map((d) => d.count));
+    const maxVal = Math.max(0, ...days.map((d) => d.value));
     return days.map((d) => ({
-      key: d.key,
-      label: d.label,
-      tooltip: `${d.label}: ${d.count} upload${d.count === 1 ? '' : 's'}`,
-      value: d.count,
-      heightPct: d.count > 0 ? Math.max(24, Math.round((d.count / maxCount) * 100)) : 12,
-      isPeak: d.count > 0 && d.count === maxCount,
+      ...d,
+      isPeak: maxVal > 0 && d.value === maxVal,
     }));
   }, [data]);
 
-  const activeBars = chartMode === 'venue' ? venueChartBars : timelineChartBars;
+  const activeChartData = chartMode === 'venue' ? venueChartData : timelineChartData;
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <div className="xl:col-span-8 space-y-5">
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-32 rounded-2xl border border-[#EFEFEF] bg-white p-5 animate-pulse"
-              />
-            ))}
-          </div>
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-7 h-72 rounded-2xl border border-[#EFEFEF] bg-white animate-pulse" />
-            <div className="lg:col-span-5 h-72 rounded-2xl border border-[#EFEFEF] bg-white animate-pulse" />
-          </div>
-          <div className="h-64 rounded-2xl border border-[#EFEFEF] bg-white animate-pulse" />
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-28 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
+          ))}
         </div>
-        <div className="xl:col-span-4 space-y-5">
-          <div className="h-80 rounded-2xl border border-[#EFEFEF] bg-white animate-pulse" />
-          <div className="h-80 rounded-2xl border border-[#EFEFEF] bg-white animate-pulse" />
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+          <div className="xl:col-span-8 h-80 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
+          <div className="xl:col-span-4 h-80 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
         </div>
+        <div className="h-72 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="rounded-2xl border border-[#FCE8E6] bg-white p-8 text-center shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-        <p className="text-sm font-semibold text-[#D93025]">{error || 'Unable to load overview'}</p>
+      <div className="rounded-xl border border-red-200 bg-white p-8 text-center">
+        <p className="text-sm font-semibold text-[#B91C1C]">{error || 'Unable to load overview'}</p>
         <button
           type="button"
           onClick={loadOverview}
-          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E56B4E] px-4 py-2 text-sm font-semibold text-white hover:bg-[#D45B3E] transition-colors"
+          className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214] transition-colors"
         >
           <RefreshCw className="h-4 w-4" />
           <span>Retry</span>
@@ -155,588 +162,567 @@ export function OverviewPage() {
   const activeRestaurants = data.stats.activeRestaurants;
   const activeSubscriptions = data.stats.activeSubscriptions;
   const pausedSubscriptions = Math.max(0, totalRestaurants - activeSubscriptions);
+  const venuesWithMenu = restaurants.filter((r) => r.currentMenuVersion > 0).length;
+  const liveDisplays = restaurants.filter(
+    (r) =>
+      r.status === 'ACTIVE' &&
+      r.subscriptionStatus === 'ACTIVE' &&
+      r.currentMenuVersion > 0,
+  ).length;
 
   const activeVenuePct =
     totalRestaurants > 0 ? Math.round((activeRestaurants / totalRestaurants) * 100) : 0;
   const activeSubPct =
     totalRestaurants > 0 ? Math.round((activeSubscriptions / totalRestaurants) * 100) : 0;
-  const venuesWithMenu = restaurants.filter((r) => r.currentMenuVersion > 0).length;
 
-  // Semi-circular horseshoe gauge calculation (240deg arc)
-  const radius = 74;
-  const circumference = 2 * Math.PI * radius;
-  const arcFraction = 240 / 360;
-  const maxArcLength = circumference * arcFraction;
-  const gaugePct =
-    scopeFilter === 'paused'
-      ? totalRestaurants > 0
-        ? Math.round((pausedSubscriptions / totalRestaurants) * 100)
-        : 0
-      : activeSubPct;
-  const activeArcLength = (Math.max(0, Math.min(100, gaugePct)) / 100) * maxArcLength;
+  const pieData =
+    totalRestaurants > 0
+      ? [
+          { name: 'Active Plans', value: activeSubscriptions, color: '#D9531E' },
+          { name: 'Paused Plans', value: pausedSubscriptions, color: '#E2E8F0' },
+        ]
+      : [{ name: 'No Venues', value: 1, color: '#E2E8F0' }];
 
   const rankedVenues = [...restaurants]
     .sort((a, b) => b.currentMenuVersion - a.currentMenuVersion)
-    .slice(0, 4);
-  const topVenueVersion = Math.max(1, ...rankedVenues.map((v) => v.currentMenuVersion));
+    .slice(0, 5);
+
+  const subSummary = data.subscriptionSummary;
 
   return (
-    <div className="space-y-5">
-      {/* Compact Subheader Strip */}
+    <div className="space-y-6">
+      {/* Subscription Expired Alert Banner (Required Admin Copy) */}
+      {subSummary && subSummary.expiredSubscriptions > 0 && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-5 py-3.5"
+        >
+          <div className="flex items-center gap-3 text-sm text-[#B91C1C]">
+            <ShieldAlert className="h-5 w-5 shrink-0" />
+            <span>
+              <strong>Subscription Expired:</strong> {subSummary.expiredSubscriptions} restaurant
+              {subSummary.expiredSubscriptions === 1 ? ' has' : 's have'} an expired subscription.
+              Their customer digital displays are currently disabled until renewed.
+            </span>
+          </div>
+          <Link
+            to="/admin/subscriptions?status=EXPIRED"
+            className="inline-flex h-9 items-center rounded-lg bg-[#B91C1C] px-3.5 text-xs font-semibold text-white hover:bg-red-800 whitespace-nowrap"
+          >
+            Renew Expired Plans
+          </Link>
+        </div>
+      )}
+
+      {/* Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs font-medium text-[#6F767E]">
-          Live inventory across {totalRestaurants} {totalRestaurants === 1 ? 'venue' : 'venues'},
-          versioned cloud menus, and active display subscriptions.
-        </p>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F6B7A] tabular-nums">
+          <span>{totalRestaurants} Locations</span>
+          <span aria-hidden="true">·</span>
+          <span>{venuesWithMenu} Live Boards</span>
+          <span aria-hidden="true">·</span>
+          <span>Poll Interval {Math.round(pollingMs / 1000)}s</span>
+          {subSummary && subSummary.pendingPayments > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <Link
+                to="/admin/subscriptions"
+                className="font-semibold text-[#B45309] hover:underline"
+              >
+                {subSummary.pendingPayments} Pending Payment
+                {subSummary.pendingPayments === 1 ? '' : 's'}
+              </Link>
+            </>
+          )}
+          {subSummary && subSummary.expiringSoon > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <Link
+                to="/admin/subscriptions"
+                className="inline-flex items-center gap-1 font-semibold text-[#D9531E] hover:underline"
+              >
+                <CalendarClock className="h-3.5 w-3.5" />
+                <span>{subSummary.expiringSoon} Expiring ≤ 7d</span>
+              </Link>
+            </>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={loadOverview}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#EFEFEF] bg-white px-4 text-xs font-medium text-[#1A1D1F] hover:bg-[#F8F9FA] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E6E8EC] bg-white px-4 text-sm font-medium text-[#111827] hover:bg-[#F5F6F8] transition-colors whitespace-nowrap shrink-0"
           >
-            <RefreshCw className="h-3.5 w-3.5 text-[#6F767E]" />
+            <RefreshCw className="h-4 w-4 text-[#5F6B7A]" />
             <span>Refresh</span>
           </button>
           <Link
-            to="/admin/restaurants"
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#E56B4E] px-4 text-xs font-semibold text-white hover:bg-[#D45B3E] transition-colors whitespace-nowrap shrink-0"
+            to="/admin/qr-codes"
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E6E8EC] bg-white px-4 text-sm font-medium text-[#111827] hover:bg-[#F5F6F8] transition-colors whitespace-nowrap shrink-0"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <QrCode className="h-4 w-4 text-[#5F6B7A]" />
+            <span>QR Codes</span>
+          </Link>
+          <Link
+            to="/admin/restaurants"
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-4 w-4" />
             <span>Add Restaurant</span>
           </Link>
         </div>
       </div>
 
-      {/* 3-Column Bento Grid */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Center Column (8 cols) */}
-        <div className="xl:col-span-8 space-y-5">
-          {/* Top KPI Row */}
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-            {/* KPI 1: Active Restaurants */}
-            <div className="rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-[#6F767E]">Active Restaurants</p>
-                <Link
-                  to="/admin/restaurants"
-                  className="rounded-lg p-1 text-[#6F767E] hover:bg-[#F8F9FA] hover:text-[#1A1D1F]"
-                  aria-label="Open restaurants management"
-                  title="Manage restaurants"
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </Link>
-              </div>
-              <div className="mt-4 flex items-baseline justify-between gap-3">
-                <p className="font-display text-[28px] leading-none font-bold tracking-tight text-[#1A1D1F] tabular-nums">
-                  {activeRestaurants}
-                </p>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                    activeRestaurants > 0
-                      ? 'bg-[#E6F4EA] text-[#1E8E3E]'
-                      : 'bg-[#F8F9FA] text-[#6F767E]'
-                  }`}
-                >
-                  {activeVenuePct}% Live
-                </span>
-              </div>
+      {/* 4-Column KPI Row (100% Real Data) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Link
+          to="/admin/restaurants"
+          className="group rounded-xl border border-[#E6E8EC] bg-white p-5 hover:border-[#D9531E]/50 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[#5F6B7A]">
+            <span className="text-xs font-medium">Active Restaurants</span>
+            <Store className="h-4 w-4 group-hover:text-[#D9531E] transition-colors" />
+          </div>
+          <p className="mt-3 font-display text-3xl font-bold tracking-tight text-[#111827] tabular-nums">
+            {activeRestaurants}
+          </p>
+          <p className="mt-1.5 text-xs text-[#5F6B7A] tabular-nums">
+            {activeVenuePct}% of {totalRestaurants} total
+          </p>
+        </Link>
+
+        <Link
+          to="/admin/menus"
+          className="group rounded-xl border border-[#E6E8EC] bg-white p-5 hover:border-[#D9531E]/50 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[#5F6B7A]">
+            <span className="text-xs font-medium">Published Menu Boards</span>
+            <FileImage className="h-4 w-4 group-hover:text-[#D9531E] transition-colors" />
+          </div>
+          <p className="mt-3 font-display text-3xl font-bold tracking-tight text-[#111827] tabular-nums">
+            {data.stats.totalMenuUploads}
+          </p>
+          <p className="mt-1.5 text-xs text-[#5F6B7A] tabular-nums">
+            {venuesWithMenu} venues with live image
+          </p>
+        </Link>
+
+        <Link
+          to="/admin/displays"
+          className="group rounded-xl border border-[#E6E8EC] bg-white p-5 hover:border-[#D9531E]/50 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[#5F6B7A]">
+            <span className="text-xs font-medium">Live Displays</span>
+            <Monitor className="h-4 w-4 group-hover:text-[#D9531E] transition-colors" />
+          </div>
+          <p className="mt-3 font-display text-3xl font-bold tracking-tight text-[#111827] tabular-nums">
+            {liveDisplays}
+          </p>
+          <p className="mt-1.5 text-xs text-[#5F6B7A] tabular-nums">
+            Ready to broadcast across venues
+          </p>
+        </Link>
+
+        <Link
+          to="/admin/subscriptions"
+          className="group rounded-xl border border-[#E6E8EC] bg-white p-5 hover:border-[#D9531E]/50 transition-colors"
+        >
+          <div className="flex items-center justify-between text-[#5F6B7A]">
+            <span className="text-xs font-medium">Active Subscriptions</span>
+            <CreditCard className="h-4 w-4 group-hover:text-[#D9531E] transition-colors" />
+          </div>
+          <p className="mt-3 font-display text-3xl font-bold tracking-tight text-[#111827] tabular-nums">
+            {activeSubscriptions}
+          </p>
+          <p
+            className={`mt-1.5 text-xs font-medium tabular-nums ${
+              pausedSubscriptions > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'
+            }`}
+          >
+            {pausedSubscriptions > 0
+              ? `${pausedSubscriptions} paused`
+              : `${activeSubPct}% plan coverage`}
+          </p>
+        </Link>
+      </div>
+
+      {/* Analytics Row: Interactive Recharts Bar Chart + Subscription Donut */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        <section className="xl:col-span-8 rounded-xl border border-[#E6E8EC] bg-white p-6 flex flex-col">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#111827]">
+                {chartMode === 'venue' ? 'Menu Versions by Restaurant' : 'Uploads Over Last 7 Days'}
+              </h2>
+              <p className="mt-1 text-xs text-[#5F6B7A]">
+                {chartMode === 'venue'
+                  ? 'Click any restaurant bar to manage its cloud menu board and history'
+                  : 'Daily count of menu board uploads and replacements across all locations'}
+              </p>
             </div>
 
-            {/* KPI 2: Total Menu Uploads */}
-            <div className="rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-[#6F767E]">Total Menu Uploads</p>
-                <Link
-                  to="/admin/menus"
-                  className="rounded-lg p-1 text-[#6F767E] hover:bg-[#F8F9FA] hover:text-[#1A1D1F]"
-                  aria-label="Open menu management"
-                  title="Manage menus"
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </Link>
-              </div>
-              <div className="mt-4 flex items-baseline justify-between gap-3">
-                <p className="font-display text-[28px] leading-none font-bold tracking-tight text-[#1A1D1F] tabular-nums">
-                  {data.stats.totalMenuUploads}
-                </p>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                    data.recentMenuUpdates.length > 0
-                      ? 'bg-[#E6F4EA] text-[#1E8E3E]'
-                      : 'bg-[#F8F9FA] text-[#6F767E]'
-                  }`}
-                >
-                  +{data.recentMenuUpdates.length} Recent
-                </span>
-              </div>
-            </div>
-
-            {/* KPI 3: Active Subscriptions */}
-            <div className="rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-medium text-[#6F767E]">Active Subscriptions</p>
-                <Link
-                  to="/admin/subscriptions"
-                  className="rounded-lg p-1 text-[#6F767E] hover:bg-[#F8F9FA] hover:text-[#1A1D1F]"
-                  aria-label="Open subscriptions"
-                  title="Manage subscriptions"
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </Link>
-              </div>
-              <div className="mt-4 flex items-baseline justify-between gap-3">
-                <p className="font-display text-[28px] leading-none font-bold tracking-tight text-[#1A1D1F] tabular-nums">
-                  {activeSubscriptions}
-                </p>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums whitespace-nowrap ${
-                    pausedSubscriptions > 0
-                      ? 'bg-[#FCE8E6] text-[#D93025]'
-                      : activeSubscriptions > 0
-                        ? 'bg-[#E6F4EA] text-[#1E8E3E]'
-                        : 'bg-[#F8F9FA] text-[#6F767E]'
-                  }`}
-                >
-                  {pausedSubscriptions > 0
-                    ? `${pausedSubscriptions} Paused`
-                    : `${activeSubPct}% Active`}
-                </span>
-              </div>
+            <div className="inline-flex items-center rounded-lg bg-[#F5F6F8] p-1 border border-[#E6E8EC]">
+              <button
+                type="button"
+                onClick={() => setChartMode('venue')}
+                className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  chartMode === 'venue'
+                    ? 'bg-white text-[#111827] shadow-xs'
+                    : 'text-[#5F6B7A] hover:text-[#111827]'
+                }`}
+              >
+                By Venue
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('timeline')}
+                className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  chartMode === 'timeline'
+                    ? 'bg-white text-[#111827] shadow-xs'
+                    : 'text-[#5F6B7A] hover:text-[#111827]'
+                }`}
+              >
+                Last 7 Days
+              </button>
             </div>
           </div>
 
-          {/* Middle Row: Bar Chart + Ranked Venues */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Menu Publishing Activity Chart */}
-            <section className="lg:col-span-7 rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_4px_20px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-[#1A1D1F]">
-                    Menu Publishing Activity
-                  </h2>
-                  <p className="mt-2 font-display text-2xl font-bold text-[#1A1D1F] tabular-nums">
-                    {data.stats.totalMenuUploads}{' '}
-                    <span className="text-xs font-medium text-[#6F767E]">
-                      total published versions
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#1E8E3E] font-medium">
-                    {venuesWithMenu} of {totalRestaurants} venues currently serving live menus
-                  </p>
-                </div>
-
-                <div className="inline-flex h-10 items-center rounded-full bg-[#F8F9FA] p-1 border border-[#EFEFEF]">
-                  <button
-                    type="button"
-                    onClick={() => setChartMode('venue')}
-                    className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      chartMode === 'venue'
-                        ? 'bg-[#E56B4E] text-white'
-                        : 'text-[#6F767E] hover:text-[#1A1D1F]'
-                    }`}
-                  >
-                    By Venue
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChartMode('timeline')}
-                    className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      chartMode === 'timeline'
-                        ? 'bg-[#E56B4E] text-white'
-                        : 'text-[#6F767E] hover:text-[#1A1D1F]'
-                    }`}
-                  >
-                    7 Days
-                  </button>
-                </div>
-              </div>
-
-              {activeBars.length === 0 ? (
-                <div className="mt-6 flex h-44 flex-col items-center justify-center rounded-xl border border-dashed border-[#EFEFEF] bg-[#F8F9FA]/60 text-center px-4">
-                  <p className="text-xs font-semibold text-[#1A1D1F]">No restaurant data yet</p>
-                  <p className="mt-1 text-[11px] text-[#6F767E]">
-                    Register your first venue to visualize menu versions across restaurants.
-                  </p>
-                </div>
-              ) : (
-                <div className="mt-6 relative">
-                  {/* Horizontal Gridlines */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-4 bottom-6 flex flex-col justify-between"
-                  >
-                    <div className="border-b border-dashed border-[#EFEFEF]" />
-                    <div className="border-b border-dashed border-[#EFEFEF]" />
-                    <div className="border-b border-dashed border-[#EFEFEF]" />
-                  </div>
-
-                  <div className="relative flex h-44 items-end justify-around gap-3 pt-6 px-1">
-                    {activeBars.map((bar) => (
-                      <button
-                        key={bar.key}
-                        type="button"
-                        onClick={() => {
-                          if (chartMode === 'venue') {
-                            navigate(`/admin/menus?restaurantId=${bar.key}`);
-                          }
-                        }}
-                        title={bar.tooltip}
-                        className="group flex h-full flex-1 max-w-[44px] flex-col items-center justify-end focus:outline-none"
-                      >
-                        <span
-                          className={`mb-1.5 font-mono text-[11px] font-semibold tabular-nums transition-opacity ${
-                            bar.isPeak
-                              ? 'text-[#1A1D1F] opacity-100'
-                              : 'text-[#6F767E] opacity-0 group-hover:opacity-100'
-                          }`}
-                        >
-                          {chartMode === 'venue' ? `v${bar.value}` : bar.value}
-                        </span>
-                        <div className="w-full flex-1 flex items-end">
-                          <div
-                            style={{ height: `${bar.heightPct}%` }}
-                            className={`w-full rounded-t-xl transition-all duration-200 ${
-                              bar.isPeak
-                                ? 'bg-[#E56B4E] shadow-[0_4px_12px_rgba(229,107,78,0.28)]'
-                                : 'bg-[#F4C3B6] group-hover:bg-[#E56B4E]/80'
-                            }`}
-                          />
-                        </div>
-                        <span
-                          className={`mt-2 font-mono text-[11px] truncate max-w-full ${
-                            bar.isPeak ? 'font-bold text-[#1A1D1F]' : 'text-[#6F767E]'
-                          }`}
-                        >
-                          {bar.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Top Registered Venues List */}
-            <section className="lg:col-span-5 rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.03)] flex flex-col">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-sm font-bold text-[#1A1D1F]">Top Venues</h2>
-                <Link
-                  to="/admin/restaurants"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#E56B4E] hover:underline"
+          {activeChartData.length === 0 ? (
+            <div className="mt-6 flex h-64 flex-col items-center justify-center rounded-lg border border-dashed border-[#E6E8EC] bg-[#F5F6F8]/60 text-center px-4">
+              <Store className="h-7 w-7 text-[#5F6B7A]" />
+              <p className="mt-2 text-sm font-semibold text-[#111827]">No restaurant data yet</p>
+              <p className="mt-1 text-xs text-[#5F6B7A]">
+                Register your first restaurant to start tracking menu publishing analytics.
+              </p>
+              <Link
+                to="/admin/restaurants"
+                className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#D9531E] px-4 text-xs font-semibold text-white hover:bg-[#B84214]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add First Restaurant</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="mt-6 h-64 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={activeChartData}
+                  margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
                 >
-                  <span>View all</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-
-              {rankedVenues.length === 0 ? (
-                <div className="mt-5 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[#EFEFEF] bg-[#F8F9FA]/60 p-6 text-center">
-                  <Store className="h-6 w-6 text-[#6F767E]" />
-                  <p className="mt-2 text-xs font-semibold text-[#1A1D1F]">No venues registered</p>
-                  <Link
-                    to="/admin/restaurants"
-                    className="mt-3 rounded-xl bg-[#E56B4E] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#D45B3E]"
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E6E8EC" />
+                  <XAxis
+                    dataKey="name"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#5F6B7A', fontSize: 12, fontFamily: 'JetBrains Mono, monospace' }}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#5F6B7A', fontSize: 12, fontFamily: 'JetBrains Mono, monospace' }}
+                  />
+                  <Tooltip
+                    cursor={{ fill: '#F5F6F8' }}
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const item = payload[0].payload as {
+                        name: string;
+                        fullName: string;
+                        value: number;
+                      };
+                      return (
+                        <div className="rounded-lg bg-[#111827] px-3 py-2 text-xs text-white shadow-lg">
+                          <p className="font-semibold">{item.fullName}</p>
+                          <p className="mt-0.5 font-mono text-white/80 tabular-nums">
+                            {chartMode === 'venue'
+                              ? `Menu Version v${item.value}`
+                              : `${item.value} upload${item.value === 1 ? '' : 's'}`}
+                          </p>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar
+                    dataKey="value"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={44}
+                    onClick={(barData) => {
+                      if (chartMode === 'venue' && barData?.name) {
+                        navigate(`/admin/menus?restaurantId=${encodeURIComponent(String(barData.name))}`);
+                      }
+                    }}
+                    className={chartMode === 'venue' ? 'cursor-pointer' : undefined}
                   >
-                    Create REST001
-                  </Link>
-                </div>
-              ) : (
-                <ul className="mt-4 space-y-2.5 flex-1">
-                  {rankedVenues.map((venue, idx) => {
-                    const sharePct =
-                      venue.currentMenuVersion > 0
-                        ? Math.round((venue.currentMenuVersion / topVenueVersion) * 100)
-                        : 0;
+                    {activeChartData.map((entry) => (
+                      <Cell
+                        key={entry.name}
+                        fill={entry.isPeak ? '#D9531E' : '#CBD5E1'}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+
+        {/* Right Summary: Subscription & Display Readiness */}
+        <section className="xl:col-span-4 rounded-xl border border-[#E6E8EC] bg-white p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-[#111827]">
+                Display Coverage
+              </h2>
+              <Link
+                to="/admin/subscriptions"
+                className="text-xs font-semibold text-[#D9531E] hover:underline whitespace-nowrap"
+              >
+                Manage plans
+              </Link>
+            </div>
+            <p className="mt-1 text-xs text-[#5F6B7A]">
+              Real-time subscription status across registered displays
+            </p>
+
+            <div className="relative mx-auto mt-4 h-44 w-44">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    innerRadius={56}
+                    outerRadius={76}
+                    startAngle={90}
+                    endAngle={-270}
+                    stroke="none"
+                    paddingAngle={totalRestaurants > 0 && pausedSubscriptions > 0 ? 3 : 0}
+                  >
+                    {pieData.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="font-display text-2xl font-bold text-[#111827] tabular-nums">
+                  {activeSubPct}%
+                </span>
+                <span className="text-[11px] font-medium text-[#5F6B7A]">Subscribed</span>
+              </div>
+            </div>
+
+            <dl className="mt-4 divide-y divide-[#E6E8EC] border-t border-[#E6E8EC] text-xs">
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#5F6B7A]">Active Subscriptions</dt>
+                <dd className="font-mono font-semibold text-[#111827] tabular-nums">
+                  {activeSubscriptions}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#5F6B7A]">Paused Subscriptions</dt>
+                <dd className="font-mono font-semibold text-[#111827] tabular-nums">
+                  {pausedSubscriptions}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-[#5F6B7A]">Menus Ready to Cast</dt>
+                <dd className="font-mono font-semibold text-[#111827] tabular-nums">
+                  {venuesWithMenu} / {totalRestaurants}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <Link
+            to="/admin/displays"
+            className="mt-5 flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-4 text-sm font-semibold text-[#111827] hover:bg-[#F5F6F8] transition-colors"
+          >
+            <span>Open Digital Displays</span>
+            <ArrowUpRight className="h-4 w-4 text-[#5F6B7A]" />
+          </Link>
+        </section>
+      </div>
+
+      {/* Bottom Row: Recent Updates Table + Locations & Activity */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Recent Menu Updates Table */}
+        <section className="xl:col-span-8 rounded-xl border border-[#E6E8EC] bg-white overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-[#E6E8EC]">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#111827]">
+                Recent Menu Board Updates
+              </h2>
+              <p className="text-xs text-[#5F6B7A]">
+                Latest image versions published to cloud object storage
+              </p>
+            </div>
+
+            <div className="inline-flex items-center rounded-lg bg-[#F5F6F8] p-1 border border-[#E6E8EC]">
+              {(['ALL', 'UPLOAD', 'REPLACE'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setTableFilter(tab)}
+                  className={`h-8 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    tableFilter === tab
+                      ? 'bg-white text-[#111827] shadow-xs'
+                      : 'text-[#5F6B7A] hover:text-[#111827]'
+                  }`}
+                >
+                  {tab === 'ALL' ? 'All' : tab === 'UPLOAD' ? 'Uploaded' : 'Replaced'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredUpdates.length === 0 ? (
+            <div className="p-10 text-center">
+              <FileImage className="mx-auto h-7 w-7 text-[#5F6B7A]" />
+              <p className="mt-2 text-sm font-semibold text-[#111827]">
+                No menu updates found
+              </p>
+              <p className="mt-1 text-xs text-[#5F6B7A]">
+                Upload a PNG or JPEG menu board to see version history here.
+              </p>
+              <Link
+                to="/admin/menus"
+                className="mt-4 inline-flex h-10 items-center rounded-lg bg-[#D9531E] px-4 text-xs font-semibold text-white hover:bg-[#B84214]"
+              >
+                Open Menu Boards
+              </Link>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#E6E8EC] bg-[#F5F6F8]/70 text-xs font-medium text-[#5F6B7A]">
+                    <th className="px-6 py-3">Restaurant</th>
+                    <th className="px-4 py-3">File</th>
+                    <th className="px-4 py-3">Updated</th>
+                    <th className="px-4 py-3 text-right">Version</th>
+                    <th className="px-6 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E8EC]">
+                  {filteredUpdates.map((item) => {
+                    const isReplace = item.action === 'REPLACE';
                     return (
-                      <li key={venue.restaurantId}>
-                        <Link
-                          to={`/admin/menus?restaurantId=${venue.restaurantId}`}
-                          className="flex items-center gap-3 rounded-xl border border-[#EFEFEF] bg-[#F8F9FA]/50 px-3.5 py-2.5 hover:border-[#E56B4E]/35 hover:bg-[#FDF1EE]/50 transition-colors"
-                        >
-                          <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${
-                              idx === 0
-                                ? 'bg-[#E56B4E] text-white'
-                                : 'bg-[#FDF1EE] text-[#E56B4E]'
+                      <tr key={item.id} className="h-[52px] hover:bg-[#F5F6F8]/70 transition-colors">
+                        <td className="px-6 py-2.5 font-mono text-xs font-semibold text-[#111827] whitespace-nowrap">
+                          <Link
+                            to={`/admin/menus?restaurantId=${encodeURIComponent(item.restaurantId)}`}
+                            className="hover:text-[#D9531E]"
+                          >
+                            {item.restaurantId}
+                          </Link>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <p className="max-w-[210px] truncate text-xs font-semibold text-[#111827]">
+                            {item.fileName}
+                          </p>
+                          <p className="font-mono text-[11px] text-[#5F6B7A] tabular-nums">
+                            {formatBytes(item.fileSize)} · {item.storageProvider}
+                          </p>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-xs text-[#5F6B7A] tabular-nums whitespace-nowrap">
+                          {formatTimestamp(item.uploadedAt)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono text-xs font-semibold text-[#111827] tabular-nums">
+                          v{item.version}
+                        </td>
+                        <td className="px-6 py-2.5 text-right whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 text-xs font-medium ${
+                              isReplace ? 'text-[#B45309]' : 'text-[#15803D]'
                             }`}
                           >
-                            {getVenueInitials(venue.name)}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-bold text-[#1A1D1F]">{venue.name}</p>
-                            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#6F767E] tabular-nums">
-                              <span className="font-mono">{venue.restaurantId}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>
-                                {venue.currentMenuVersion > 0
-                                  ? `Menu v${venue.currentMenuVersion}`
-                                  : 'Awaiting menu'}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span className="font-mono text-xs font-bold text-[#1A1D1F] tabular-nums">
-                              {sharePct}%
-                            </span>
-                            <p
-                              className={`text-[10px] font-semibold ${
-                                venue.subscriptionStatus === 'ACTIVE'
-                                  ? 'text-[#1E8E3E]'
-                                  : 'text-[#D93025]'
-                              }`}
-                            >
-                              {venue.subscriptionStatus === 'ACTIVE' ? 'Live' : 'Paused'}
-                            </p>
-                          </div>
-                        </Link>
-                      </li>
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{isReplace ? 'Replaced' : 'Published'}</span>
+                          </span>
+                        </td>
+                      </tr>
                     );
                   })}
-                </ul>
-              )}
-            </section>
-          </div>
-
-          {/* Bottom Table Card: Recent Menu Updates */}
-          <section className="rounded-2xl border border-[#EFEFEF] bg-white shadow-[0_4px_20px_rgba(0,0,0,0.03)] overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-[#EFEFEF]">
-              <h2 className="font-display text-sm font-bold text-[#1A1D1F]">
-                Recent Menu Updates
-              </h2>
-
-              <div className="inline-flex h-10 items-center rounded-full bg-[#F8F9FA] p-1 border border-[#EFEFEF]">
-                {(['ALL', 'UPLOAD', 'REPLACE'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setTableFilter(tab)}
-                    className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                      tableFilter === tab
-                        ? 'bg-[#E56B4E] text-white'
-                        : 'text-[#6F767E] hover:text-[#1A1D1F]'
-                    }`}
-                  >
-                    {tab === 'ALL' ? 'All' : tab === 'UPLOAD' ? 'Uploaded' : 'Replaced'}
-                  </button>
-                ))}
-              </div>
+                </tbody>
+              </table>
             </div>
+          )}
+        </section>
 
-            {filteredUpdates.length === 0 ? (
-              <div className="p-8 text-center">
-                <p className="text-sm font-semibold text-[#1A1D1F]">
-                  No menu updates match this filter
-                </p>
-                <p className="mt-1 text-xs text-[#6F767E]">
-                  Upload a PNG or JPEG menu image to publish it to a restaurant display.
-                </p>
-                <Link
-                  to="/admin/menus"
-                  className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#E56B4E] px-4 text-xs font-semibold text-white hover:bg-[#D45B3E]"
-                >
-                  Open Menu Upload
-                </Link>
+        {/* Right Column: Top Locations & Audit Feed */}
+        <div className="xl:col-span-4 space-y-6">
+          <section className="rounded-xl border border-[#E6E8EC] bg-white overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E6E8EC]">
+              <h2 className="font-display text-base font-bold text-[#111827]">Locations</h2>
+              <Link
+                to="/admin/restaurants"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#D9531E] hover:underline whitespace-nowrap"
+              >
+                <span>View all</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            {rankedVenues.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#5F6B7A]">
+                No locations registered yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-[#EFEFEF] bg-[#F8F9FA]/70 text-[11px] font-semibold uppercase tracking-wide text-[#6F767E]">
-                      <th className="px-5 py-3">Restaurant ID</th>
-                      <th className="px-4 py-3">Menu File</th>
-                      <th className="px-4 py-3">Time</th>
-                      <th className="px-4 py-3">Version</th>
-                      <th className="px-5 py-3 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EFEFEF]">
-                    {filteredUpdates.map((item) => {
-                      const isReplace = item.action === 'REPLACE';
-                      return (
-                        <tr key={item.id} className="h-[52px] hover:bg-[#F8F9FA]/80 transition-colors">
-                          <td className="px-5 py-2.5 font-mono text-xs font-semibold text-[#1A1D1F]">
-                            <Link
-                              to={`/admin/menus?restaurantId=${item.restaurantId}`}
-                              className="hover:text-[#E56B4E]"
-                            >
-                              {item.restaurantId}
-                            </Link>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <div className="max-w-[190px] truncate text-xs font-semibold text-[#1A1D1F]">
-                              {item.fileName}
-                            </div>
-                            <div className="text-[11px] text-[#6F767E] font-mono tabular-nums">
-                              {formatBytes(item.fileSize)} · {item.storageProvider}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-xs text-[#6F767E] tabular-nums whitespace-nowrap">
-                            {formatTimestamp(item.uploadedAt)}
-                          </td>
-                          <td className="px-4 py-2.5 font-mono text-xs font-bold text-[#1A1D1F] tabular-nums">
-                            v{item.version}
-                          </td>
-                          <td className="px-5 py-2.5 text-right">
-                            <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
-                                isReplace
-                                  ? 'bg-[#FEF3C7] text-[#B45309]'
-                                  : 'bg-[#E6F4EA] text-[#1E8E3E]'
-                              }`}
-                            >
-                              {isReplace ? 'Replaced' : 'Completed'}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="divide-y divide-[#E6E8EC]">
+                {rankedVenues.map((venue) => (
+                  <li key={venue.restaurantId}>
+                    <Link
+                      to={`/admin/menus?restaurantId=${encodeURIComponent(venue.restaurantId)}`}
+                      className="flex items-center gap-3 px-6 py-3.5 hover:bg-[#F5F6F8]/80 transition-colors"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FFF2EC] font-display text-xs font-bold text-[#D9531E]">
+                        {getVenueInitials(venue.name)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-[#111827]">
+                          {venue.name}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#5F6B7A] tabular-nums truncate">
+                          {venue.restaurantId} · v{venue.currentMenuVersion}
+                        </p>
+                      </div>
+                      <StatusText
+                        status={venue.subscriptionStatus}
+                        activeLabel="Live"
+                        inactiveLabel="Paused"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
-        </div>
 
-        {/* Right Summary Panel (4 cols) */}
-        <div className="xl:col-span-4 space-y-5">
-          {/* Display & Subscription Overview Card */}
-          <section className="rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-bold text-[#1A1D1F]">Display Overview</h2>
-              <select
-                aria-label="Filter display overview scope"
-                value={scopeFilter}
-                onChange={(e) => setScopeFilter(e.target.value as OverviewScope)}
-                className="rounded-xl border border-[#EFEFEF] bg-[#F8F9FA] px-2.5 py-1 text-xs font-medium text-[#1A1D1F] focus:border-[#E56B4E] focus:outline-none"
-              >
-                <option value="all">All Plans</option>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-              </select>
-            </div>
-
-            {/* 3 Mini Metrics */}
-            <div className="mt-5 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-[#F8F9FA] px-2 py-2.5">
-                <p className="text-[11px] text-[#6F767E]">Total Venues</p>
-                <p className="mt-1 font-display text-sm font-bold text-[#1A1D1F] tabular-nums">
-                  {totalRestaurants}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#F8F9FA] px-2 py-2.5">
-                <p className="text-[11px] text-[#6F767E]">Live Menus</p>
-                <p className="mt-1 font-display text-sm font-bold text-[#1A1D1F] tabular-nums">
-                  {venuesWithMenu}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#F8F9FA] px-2 py-2.5">
-                <p className="text-[11px] text-[#6F767E]">Poll Rate</p>
-                <p className="mt-1 font-display text-sm font-bold text-[#1A1D1F] tabular-nums">
-                  {Math.round(pollingMs / 1000)}s
-                </p>
-              </div>
-            </div>
-
-            {/* Semi-Circular Horseshoe Donut Gauge */}
-            <div className="mt-4 flex flex-col items-center">
-              <div className="relative h-44 w-48">
-                <svg viewBox="0 0 200 180" className="h-full w-full" aria-hidden="true">
-                  <g transform="rotate(150 100 100)">
-                    <circle
-                      cx="100"
-                      cy="100"
-                      r={radius}
-                      fill="none"
-                      stroke="#F4C3B6"
-                      strokeOpacity="0.45"
-                      strokeWidth="16"
-                      strokeLinecap="round"
-                      strokeDasharray={`${maxArcLength} ${circumference}`}
-                    />
-                    <circle
-                      cx="100"
-                      cy="100"
-                      r={radius}
-                      fill="none"
-                      stroke="#E56B4E"
-                      strokeWidth="16"
-                      strokeLinecap="round"
-                      strokeDasharray={`${activeArcLength} ${circumference}`}
-                    />
-                  </g>
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center pt-2">
-                  <span className="font-display text-2xl font-bold text-[#1A1D1F] tabular-nums">
-                    {gaugePct}%
-                  </span>
-                  <span className="mt-0.5 text-[11px] font-medium text-[#6F767E]">
-                    {scopeFilter === 'paused' ? 'Paused Share' : 'Active Coverage'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-center gap-6 text-xs text-[#6F767E]">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-[#E56B4E]" aria-hidden="true" />
-                  <span className="tabular-nums">Active {activeSubscriptions}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-[#F4C3B6]" aria-hidden="true" />
-                  <span className="tabular-nums">Paused {pausedSubscriptions}</span>
-                </div>
-              </div>
-
-              <Link
-                to="/admin/displays"
-                className="mt-5 flex h-10 w-full items-center justify-center rounded-xl border border-[#E56B4E]/40 bg-white px-4 text-xs font-semibold text-[#E56B4E] hover:bg-[#FDF1EE] transition-colors"
-              >
-                View Digital Displays
-              </Link>
-            </div>
-          </section>
-
-          {/* Recent Activity Feed Card */}
-          <section className="rounded-2xl border border-[#EFEFEF] bg-white p-5 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-bold text-[#1A1D1F]">Recent Activity</h2>
+          <section className="rounded-xl border border-[#E6E8EC] bg-white overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E6E8EC]">
+              <h2 className="font-display text-base font-bold text-[#111827]">Recent Activity</h2>
               <Link
                 to="/admin/settings"
-                className="text-xs font-semibold text-[#6F767E] hover:text-[#E56B4E]"
+                className="text-xs font-medium text-[#5F6B7A] hover:text-[#111827] whitespace-nowrap"
               >
-                Audit Log
+                Diagnostics
               </Link>
             </div>
-
             {data.recentActivities.length === 0 ? (
-              <div className="mt-4 rounded-xl border border-dashed border-[#EFEFEF] bg-[#F8F9FA]/60 p-6 text-center">
-                <p className="text-xs font-semibold text-[#1A1D1F]">No recent activity</p>
-                <p className="mt-1 text-[11px] text-[#6F767E]">
-                  Restaurant changes, subscription updates, and menu uploads appear here.
-                </p>
+              <div className="p-6 text-center text-xs text-[#5F6B7A]">
+                Admin activity will appear here automatically.
               </div>
             ) : (
-              <ul className="mt-4 space-y-3">
+              <ul className="divide-y divide-[#E6E8EC]">
                 {data.recentActivities.slice(0, 5).map((act) => (
-                  <li
-                    key={act.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#EFEFEF] bg-[#F8F9FA]/50 px-3.5 py-2.5"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FDF1EE] font-display text-[11px] font-bold text-[#E56B4E]">
-                        {getActorInitials(act.actorEmail)}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[#1A1D1F]">
-                          {act.description}
-                        </p>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#6F767E] tabular-nums">
-                          {act.entityId} · {formatTimestamp(act.createdAt)}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 font-mono text-[11px] font-semibold text-[#6F767E]">
-                      {act.entityType.slice(0, 4)}
-                    </span>
+                  <li key={act.id} className="px-6 py-3">
+                    <p className="text-xs font-medium text-[#111827] leading-snug">
+                      {act.description}
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-[#5F6B7A] tabular-nums">
+                      {act.entityId} · {formatTimestamp(act.createdAt)}
+                    </p>
                   </li>
                 ))}
               </ul>

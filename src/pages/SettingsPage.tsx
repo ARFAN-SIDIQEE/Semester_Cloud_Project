@@ -8,6 +8,13 @@ import { apiClient, extractApiErrorMessage } from '../services/apiClient';
 import type { ApiSuccessEnvelope, SystemSettingsPayload } from '../types/api';
 import { formatTimestamp, validateStrongPassword } from '../validators/clientValidators';
 
+const POLLING_PRESETS = [
+  { label: '3s', value: 3000 },
+  { label: '5s', value: 5000 },
+  { label: '10s', value: 10000 },
+  { label: '30s', value: 30000 },
+];
+
 export function SettingsPage() {
   const { admin, logout } = useAuth();
   const navigate = useNavigate();
@@ -115,7 +122,7 @@ export function SettingsPage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
-      setPwMessage('Administrator password updated. Use your new password on future sign-ins.');
+      setPwMessage('Password updated successfully.');
     } catch (err) {
       setPwError(extractApiErrorMessage(err, 'Failed to update password.'));
     } finally {
@@ -124,76 +131,88 @@ export function SettingsPage() {
   };
 
   if (loading) {
-    return <div className="h-64 rounded-xl border border-slate-200 bg-white animate-pulse" />;
+    return (
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-6 h-80 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
+        <div className="lg:col-span-6 h-80 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
+      </div>
+    );
   }
+
+  const initials = (admin?.name || admin?.email || 'AD')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Administrator Profile & Polling Settings */}
+      {/* Left Column: Profile, Security & Display Polling */}
       <div className="lg:col-span-6 space-y-6">
-        <section className="rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            Administrator Profile
-          </h3>
+        <section className="rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <div className="flex items-center gap-4 border-b border-[#E6E8EC] pb-5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#111827] font-display text-base font-bold text-white">
+              {initials}
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-base font-bold text-[#111827] truncate">
+                {admin?.name || 'Administrator'}
+              </h3>
+              <p className="truncate text-sm text-[#5F6B7A]">{admin?.email}</p>
+            </div>
+          </div>
+
           <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
             <div>
-              <dt className="text-xs text-slate-500">Full Name</dt>
-              <dd className="mt-0.5 font-medium text-slate-900">{admin?.name}</dd>
+              <dt className="text-xs text-[#5F6B7A]">Access Role</dt>
+              <dd className="mt-0.5 font-mono text-xs font-semibold text-[#111827]">
+                {admin?.role}
+              </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-500">Role</dt>
-              <dd className="mt-0.5 font-mono text-xs text-slate-900">{admin?.role}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-slate-500">Email Address</dt>
-              <dd className="mt-0.5 text-slate-900">{admin?.email}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-slate-500">Last Login</dt>
-              <dd className="mt-0.5 font-mono text-xs text-slate-700">
+              <dt className="text-xs text-[#5F6B7A]">Last Login</dt>
+              <dd className="mt-0.5 font-mono text-xs text-[#111827] tabular-nums">
                 {formatTimestamp(admin?.lastLoginAt)}
               </dd>
             </div>
           </dl>
 
-          <div className="mt-6 border-t border-slate-200 pt-4">
+          <div className="mt-5 border-t border-[#E6E8EC] pt-4">
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E6E8EC] bg-white px-4 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8] transition-colors"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out of Dashboard</span>
+              <LogOut className="h-3.5 w-3.5 text-[#5F6B7A]" />
+              <span>Sign Out</span>
             </button>
           </div>
         </section>
 
-        <section className="rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            Update Administrator Password
-          </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Verify your current password to set a new bcrypt-hashed password in MongoDB. If{' '}
-            <span className="font-mono">ADMIN_PASSWORD</span> is configured in Secrets, keep it
-            aligned across restarts.
+        <section className="rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <h3 className="font-display text-base font-bold text-[#111827]">Change Password</h3>
+          <p className="mt-1 text-xs text-[#5F6B7A]">
+            Updates your bcrypt-hashed administrator password in MongoDB Atlas.
           </p>
 
           {pwMessage && (
-            <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+            <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-[#15803D]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{pwMessage}</span>
             </div>
           )}
 
           {pwError && (
-            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#B91C1C]">
               {pwError}
             </div>
           )}
 
-          <form onSubmit={handleChangePassword} className="mt-4 space-y-3.5">
+          <form onSubmit={handleChangePassword} className="mt-4 space-y-4">
             <div>
-              <label htmlFor="current-pw" className="block text-xs font-medium text-slate-700">
+              <label htmlFor="current-pw" className="block text-xs font-semibold text-[#111827]">
                 Current Password
               </label>
               <input
@@ -203,13 +222,13 @@ export function SettingsPage() {
                 autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="new-pw" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="new-pw" className="block text-xs font-semibold text-[#111827]">
                   New Password
                 </label>
                 <input
@@ -219,12 +238,12 @@ export function SettingsPage() {
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                   placeholder="Min 8 chars, upper/lower/digit"
                 />
               </div>
               <div>
-                <label htmlFor="confirm-pw" className="block text-xs font-medium text-slate-700">
+                <label htmlFor="confirm-pw" className="block text-xs font-semibold text-[#111827]">
                   Confirm New Password
                 </label>
                 <input
@@ -234,7 +253,7 @@ export function SettingsPage() {
                   autoComplete="new-password"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] px-3 text-sm focus:border-[#D9531E] focus:outline-none"
                 />
               </div>
             </div>
@@ -242,7 +261,7 @@ export function SettingsPage() {
             <button
               type="submit"
               disabled={pwSaving}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E] disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-xs font-semibold text-white hover:bg-[#B84214] disabled:opacity-60"
             >
               <KeyRound className="h-3.5 w-3.5" />
               <span>{pwSaving ? 'Updating...' : 'Update Password'}</span>
@@ -250,138 +269,146 @@ export function SettingsPage() {
           </form>
         </section>
 
-        <section className="rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            Display Polling Configuration
+        <section className="rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <h3 className="font-display text-base font-bold text-[#111827]">
+            Display Sync Polling Interval
           </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Controls how frequently customer-facing displays check for new menu versions (3,000–60,000 ms).
+          <p className="mt-1 text-xs text-[#5F6B7A]">
+            Set how often customer displays check for updated menu board versions (3,000–60,000 ms).
           </p>
 
           {message && (
-            <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
+            <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-[#15803D]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{message}</span>
             </div>
           )}
 
           {error && (
-            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#B91C1C]">
               {error}
             </div>
           )}
 
           <form onSubmit={handleSavePolling} className="mt-4 space-y-4">
-            <div>
-              <label htmlFor="polling-ms" className="block text-xs font-medium text-slate-700">
-                Polling Interval (milliseconds)
-              </label>
-              <div className="mt-1.5 flex items-center gap-3">
-                <input
-                  id="polling-ms"
-                  type="number"
-                  min={payload?.system.minPollingIntervalMs ?? 3000}
-                  max={payload?.system.maxPollingIntervalMs ?? 60000}
-                  step={500}
-                  value={pollingMs}
-                  onChange={(e) => setPollingMs(Number(e.target.value))}
-                  className="w-40 rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-                />
-                <span className="text-xs text-slate-500 font-mono">
-                  ({(pollingMs / 1000).toFixed(1)}s per check)
-                </span>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {POLLING_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  onClick={() => setPollingMs(preset.value)}
+                  className={`h-9 rounded-lg border px-3.5 font-mono text-xs font-semibold transition-colors ${
+                    pollingMs === preset.value
+                      ? 'border-[#D9531E] bg-[#FFF2EC] text-[#D9531E]'
+                      : 'border-[#E6E8EC] bg-white text-[#5F6B7A] hover:text-[#111827]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <input
+                id="polling-ms"
+                type="number"
+                min={payload?.system.minPollingIntervalMs ?? 3000}
+                max={payload?.system.maxPollingIntervalMs ?? 60000}
+                step={500}
+                value={pollingMs}
+                onChange={(e) => setPollingMs(Number(e.target.value))}
+                className="h-10 w-40 rounded-lg border border-[#E6E8EC] px-3 font-mono text-sm tabular-nums focus:border-[#D9531E] focus:outline-none"
+              />
+              <span className="font-mono text-xs text-[#5F6B7A] tabular-nums">
+                ({(pollingMs / 1000).toFixed(1)}s per check)
+              </span>
             </div>
 
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E] disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-xs font-semibold text-white hover:bg-[#B84214] disabled:opacity-60"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>{saving ? 'Saving...' : 'Save Polling Interval'}</span>
+              <span>{saving ? 'Saving...' : 'Save Interval'}</span>
             </button>
           </form>
         </section>
       </div>
 
-      {/* System Info & Cloud Connectivity */}
+      {/* Right Column: Infrastructure & Reset */}
       <div className="lg:col-span-6 space-y-6">
-        <section className="rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            System & Cloud Infrastructure Diagnostics
+        <section className="rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <h3 className="font-display text-base font-bold text-[#111827]">
+            Cloud Infrastructure Status
           </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Live environment verification for database, object storage, and API health.
+          <p className="mt-1 text-xs text-[#5F6B7A]">
+            Live connection health for database, AWS S3 object storage, and API runtime.
           </p>
 
           {payload && (
-            <dl className="mt-5 divide-y divide-slate-100 text-sm">
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">Application Version</dt>
-                <dd className="font-mono text-xs font-semibold text-slate-900">
-                  v{payload.system.appVersion}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">Runtime</dt>
-                <dd className="font-mono text-xs text-slate-700">
-                  Node.js {payload.system.nodeVersion} · {payload.system.environment}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">API Health Status</dt>
+            <dl className="mt-5 divide-y divide-[#E6E8EC] text-sm">
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-xs text-[#5F6B7A]">API Service</dt>
                 <dd>
                   <StatusText status="ACTIVE" activeLabel="Healthy" />
                 </dd>
               </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">Database Driver</dt>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-xs text-[#5F6B7A]">Database</dt>
                 <dd className="text-right">
-                  <div className="font-mono text-xs text-slate-900">
-                    {payload.system.database.driver}
+                  <div className="flex items-center justify-end gap-2">
+                    <StatusText
+                      status={payload.system.database.connected ? 'ACTIVE' : 'INACTIVE'}
+                      activeLabel={payload.system.database.driver}
+                      inactiveLabel="Unreachable"
+                    />
                   </div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="mt-0.5 font-mono text-[11px] text-[#5F6B7A] tabular-nums">
                     {payload.system.database.connected
-                      ? `Connected (${payload.system.database.databaseName}${
+                      ? `${payload.system.database.databaseName}${
                           payload.system.database.latencyMs !== null
                             ? ` · ${payload.system.database.latencyMs}ms`
                             : ''
-                        })`
-                      : payload.system.database.configured
-                        ? 'MONGODB_URI configured, but connection unreachable'
-                        : 'MONGODB_URI not configured (local fallback)'}
+                        }`
+                      : 'Check MongoDB Atlas Network Access'}
                   </div>
                 </dd>
               </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">Object Storage</dt>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-xs text-[#5F6B7A]">Object Storage</dt>
                 <dd className="text-right">
-                  <div className="font-mono text-xs text-slate-900">
-                    {payload.system.storage.provider}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
+                  <StatusText
+                    status={payload.system.storage.connected ? 'ACTIVE' : 'INACTIVE'}
+                    activeLabel={payload.system.storage.provider}
+                    inactiveLabel={payload.system.storage.configured ? 'Error' : 'Local Fallback'}
+                  />
+                  <div className="mt-0.5 font-mono text-[11px] text-[#5F6B7A] tabular-nums">
                     {payload.system.storage.connected
-                      ? `S3 Bucket: ${payload.system.storage.bucketName} (${payload.system.storage.region}${
+                      ? `${payload.system.storage.bucketName} (${payload.system.storage.region}${
                           payload.system.storage.latencyMs !== null
                             ? ` · ${payload.system.storage.latencyMs}ms`
                             : ''
                         })`
-                      : payload.system.storage.configured
-                        ? payload.system.storage.error || 'AWS S3 configured, but bucket check failed'
-                        : 'AWS S3 credentials not configured (local fallback)'}
+                      : payload.system.storage.error || 'Not configured'}
                   </div>
                 </dd>
               </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">JWT Signing Key</dt>
-                <dd className="font-mono text-xs text-slate-700">
-                  {payload.system.jwtSecretConfigured ? 'Configured via env' : 'Runtime ephemeral key'}
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-xs text-[#5F6B7A]">JWT Signing Key</dt>
+                <dd className="font-mono text-xs text-[#111827]">
+                  {payload.system.jwtSecretConfigured ? 'Configured via env' : 'Ephemeral key'}
                 </dd>
               </div>
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-xs text-slate-500">Max Menu Upload Size</dt>
-                <dd className="font-mono text-xs text-slate-700">
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-xs text-[#5F6B7A]">Runtime</dt>
+                <dd className="font-mono text-xs text-[#111827]">
+                  Node.js {payload.system.nodeVersion} · {payload.system.environment}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <dt className="text-xs text-[#5F6B7A]">Max Upload Size</dt>
+                <dd className="font-mono text-xs text-[#111827] tabular-nums">
                   {payload.system.maxMenuFileSizeMb} MB
                 </dd>
               </div>
@@ -389,21 +416,20 @@ export function SettingsPage() {
           )}
         </section>
 
-        <section className="rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <h3 className="font-display text-base font-semibold text-slate-900">
-            Demonstration Environment Reset
-          </h3>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            Clears restaurant, menu, and subscription records and resets the sequential ID counter
-            so the next created restaurant receives <span className="font-mono">REST001</span>.
+        <section className="rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <h3 className="font-display text-base font-bold text-[#111827]">Reset Demo Dataset</h3>
+          <p className="mt-1 text-xs leading-relaxed text-[#5F6B7A]">
+            Deletes all restaurants, uploaded menu boards, and subscriptions and resets the
+            sequential ID counter to <span className="font-mono">REST001</span>. Your administrator
+            account remains intact.
           </p>
           <button
             type="button"
             onClick={() => setResetModalOpen(true)}
-            className="mt-4 inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+            className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-white px-4 text-xs font-semibold text-[#B91C1C] hover:bg-red-50 transition-colors"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Demo Dataset</span>
+            <span>Reset Dataset</span>
           </button>
         </section>
       </div>
@@ -411,7 +437,7 @@ export function SettingsPage() {
       <ConfirmModal
         open={resetModalOpen}
         title="Reset Demonstration Dataset?"
-        description="This deletes all restaurants, uploaded menu records, and activity logs, and resets the sequential ID counter so the next restaurant created receives REST001. Your administrator account remains intact."
+        description="This permanently deletes all restaurants, uploaded menu board records, and activity logs, and resets the ID counter to REST001."
         confirmLabel="Reset Dataset"
         variant="danger"
         busy={resetting}

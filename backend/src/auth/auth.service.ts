@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { appConfig } from '../config/env.ts';
 import type { IDataRepository } from '../database/repository.ts';
-import type { AdminRecord } from '../database/types.ts';
+import type { AdminRecord, CustomerRecord } from '../database/types.ts';
 import { ConflictError, ForbiddenError, UnauthorizedError } from '../common/response.ts';
 
 export interface JwtClaims {
@@ -14,6 +14,45 @@ export interface JwtClaims {
   jti: string;
   iat?: number;
   exp?: number;
+}
+
+export interface CustomerJwtClaims {
+  sub: string;
+  email: string;
+  name: string;
+  role: 'CUSTOMER';
+  restaurantId: string;
+  jti: string;
+  iat?: number;
+  exp?: number;
+}
+
+export interface SanitizedCustomer {
+  id: string;
+  email: string;
+  name: string;
+  role: 'CUSTOMER';
+  restaurantId: string;
+  status: 'ACTIVE' | 'DISABLED';
+  lastLoginAt?: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function sanitizeCustomer(customer: CustomerRecord): SanitizedCustomer {
+  return {
+    id: customer.id,
+    email: customer.email,
+    name: customer.name,
+    role: 'CUSTOMER',
+    restaurantId: customer.restaurantId,
+    status: customer.status,
+    lastLoginAt: customer.lastLoginAt ?? null,
+    createdBy: customer.createdBy,
+    createdAt: customer.createdAt,
+    updatedAt: customer.updatedAt,
+  };
 }
 
 export interface SanitizedAdmin {
@@ -206,7 +245,61 @@ export class AuthService {
     }
   }
 
-  revokeToken(claims: JwtClaims): void {
+  signCustomerToken(customer: CustomerRecord): string {
+    const payload: CustomerJwtClaims = {
+      sub: customer.id,
+      email: customer.email,
+      name: customer.name,
+      role: 'CUSTOMER',
+      restaurantId: customer.restaurantId,
+      jti: crypto.randomUUID(),
+    };
+    try {
+      return jwt.sign(payload, appConfig.jwtSecret, {
+        expiresIn: appConfig.jwtExpiresIn as jwt.SignOptions['expiresIn'],
+        algorithm: 'HS256',
+      });
+    } catch {
+      return jwt.sign(payload, appConfig.jwtSecret, {
+        expiresIn: '8h',
+        algorithm: 'HS256',
+      });
+    }
+  }
+
+  verifyCustomerToken(token: string): CustomerJwtClaims {
+    if (!token || token.split('.').length !== 3) {
+      throw new UnauthorizedError('Malformed authentication token', 'MALFORMED_TOKEN');
+    }
+    try {
+      const decoded = jwt.verify(token, appConfig.jwtSecret, {
+        algorithms: ['HS256'],
+      }) as CustomerJwtClaims;
+      if (
+        !decoded ||
+        !decoded.sub ||
+        !decoded.email ||
+        decoded.role !== 'CUSTOMER' ||
+        !decoded.restaurantId
+      ) {
+        throw new UnauthorizedError('Invalid customer authentication token', 'INVALID_TOKEN');
+      }
+      this.pruneRevokedTokens();
+      if (decoded.jti && this.revokedJtis.has(decoded.jti)) {
+        throw new UnauthorizedError('Session token has been revoked', 'TOKEN_REVOKED');
+      }
+      return decoded;
+    } catch (err) {
+      if (err instanceof UnauthorizedError) throw err;
+      const jwtErr = err as { name?: string };
+      if (jwtErr?.name === 'TokenExpiredError') {
+        throw new UnauthorizedError('Authentication token has expired', 'TOKEN_EXPIRED');
+      }
+      throw new UnauthorizedError('Invalid authentication token', 'INVALID_TOKEN');
+    }
+  }
+
+  revokeToken(claims: { jti?: string; exp?: number }): void {
     if (claims.jti) {
       const expMs = claims.exp ? claims.exp * 1000 : Date.now() + 8 * 60 * 60 * 1000;
       this.revokedJtis.set(claims.jti, expMs);

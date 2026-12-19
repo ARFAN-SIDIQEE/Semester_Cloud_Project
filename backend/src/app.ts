@@ -31,17 +31,21 @@ import {
   UpdateSettingsDtoSchema,
 } from './common/validators.ts';
 import { appConfig } from './config/env.ts';
+import { PlatformService } from './database/platform.service.ts';
 import type { IDataRepository } from './database/repository.ts';
+import { registerPlatformRoutes } from './routes/platform.routes.ts';
 import type { IStorageService } from './storage/storage.service.ts';
 
 export interface BackendDependencies {
   repo: IDataRepository;
   storage: IStorageService;
   authService: AuthService;
+  platform?: PlatformService;
 }
 
 export function createBackendApp(deps: BackendDependencies): Express {
   const { repo, storage, authService } = deps;
+  const platform = deps.platform || new PlatformService(repo, storage);
   const app = express();
 
   app.set('trust proxy', 1);
@@ -263,15 +267,24 @@ export function createBackendApp(deps: BackendDependencies): Express {
   // ==========================================
   v1.get('/dashboard/overview', requireAdmin, async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const [allRestaurants, totalMenus, recentUpdates, recentActivities, subscriptions, settings] =
-        await Promise.all([
-          repo.listRestaurants({ page: 1, limit: 100 }),
-          repo.countAllMenus(),
-          repo.listRecentMenuUpdates(6),
-          repo.listRecentActivities(10),
-          repo.listSubscriptions(),
-          repo.getSettings(),
-        ]);
+      await platform.runSubscriptionExpirySweep();
+      const [
+        allRestaurants,
+        totalMenus,
+        recentUpdates,
+        recentActivities,
+        subscriptions,
+        settings,
+        subscriptionSummary,
+      ] = await Promise.all([
+        repo.listRestaurants({ page: 1, limit: 100 }),
+        repo.countAllMenus(),
+        repo.listRecentMenuUpdates(10),
+        repo.listRecentActivities(12),
+        repo.listSubscriptions(),
+        repo.getSettings(),
+        platform.getSubscriptionSummary(),
+      ]);
 
       const totalRestaurants = allRestaurants.total;
       const activeRestaurants = allRestaurants.items.filter((r) => r.status === 'ACTIVE').length;
@@ -294,8 +307,9 @@ export function createBackendApp(deps: BackendDependencies): Express {
           totalMenuUploads: totalMenus,
           activeSubscriptions,
         },
+        subscriptionSummary,
         pollingIntervalMs: settings.pollingIntervalMs,
-        restaurants: allRestaurants.items.slice(0, 20),
+        restaurants: allRestaurants.items.slice(0, 50),
         recentMenuUpdates: resolvedUpdates,
         recentActivities,
       });
@@ -701,40 +715,66 @@ export function createBackendApp(deps: BackendDependencies): Express {
   v1.get('/display/:restaurantId', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const restaurantId = RestaurantIdParamSchema.parse(req.params.restaurantId);
+      await platform.runSubscriptionExpirySweep();
       const restaurant = await repo.getRestaurantById(restaurantId);
       if (!restaurant) {
         throw new NotFoundError(`Display not found for ${restaurantId}`, 'RESTAURANT_NOT_FOUND');
       }
 
-      const settings = await repo.getSettings();
+      const [settings, subInfo] = await Promise.all([
+        repo.getSettings(),
+        platform.getEffectiveSubscriptionInfo(restaurantId),
+      ]);
 
-      // Strictly do not expose active menu URL/metadata if subscription or restaurant is inactive
-      if (restaurant.subscriptionStatus !== 'ACTIVE' || restaurant.status !== 'ACTIVE') {
+      // Strictly do not expose active menu URL/metadata if subscription expired or inactive
+      if (
+        restaurant.subscriptionStatus !== 'ACTIVE' ||
+        restaurant.status !== 'ACTIVE' ||
+        subInfo.isExpired
+      ) {
+        const reason = subInfo.isExpired
+          ? 'SUBSCRIPTION_EXPIRED'
+          : restaurant.subscriptionStatus !== 'ACTIVE'
+            ? 'SUBSCRIPTION_INACTIVE'
+            : 'RESTAURANT_INACTIVE';
         return sendSuccess(res, 200, 'Display availability status retrieved', {
           restaurantId: restaurant.restaurantId,
           restaurantName: restaurant.name,
           available: false,
-          reason:
-            restaurant.subscriptionStatus !== 'ACTIVE' ? 'SUBSCRIPTION_INACTIVE' : 'RESTAURANT_INACTIVE',
+          reason,
           subscriptionStatus: restaurant.subscriptionStatus,
           restaurantStatus: restaurant.status,
           pollingIntervalMs: settings.pollingIntervalMs,
           menu: null,
+          profile: null,
+          categories: [],
+          dynamicItems: [],
+          dynamicMenuVersion: 0,
         });
       }
 
-      const activeMenu = await repo.getActiveMenuByRestaurant(restaurantId);
+      const [activeMenu, profile, categories, dynamicItems] = await Promise.all([
+        repo.getActiveMenuByRestaurant(restaurantId),
+        platform.getOrCreateProfile(restaurantId),
+        platform.listCategories(restaurantId),
+        platform.listItems(restaurantId, { enabledOnly: true }),
+      ]);
+
       const resolvedUrl = activeMenu
         ? activeMenu.storageProvider === 'aws-s3'
           ? await storage.getRetrievalUrl(activeMenu.s3ObjectKey)
           : activeMenu.imageUrl
         : null;
 
+      const activeCategories = categories.filter((c) => c.isActive);
+      const hasDynamicContent = dynamicItems.length > 0;
+      const reason = activeMenu || hasDynamicContent ? 'ACTIVE_MENU' : 'NO_MENU_UPLOADED';
+
       return sendSuccess(res, 200, 'Digital display payload retrieved', {
         restaurantId: restaurant.restaurantId,
         restaurantName: restaurant.name,
         available: true,
-        reason: activeMenu ? 'ACTIVE_MENU' : 'NO_MENU_UPLOADED',
+        reason,
         subscriptionStatus: restaurant.subscriptionStatus,
         restaurantStatus: restaurant.status,
         pollingIntervalMs: settings.pollingIntervalMs,
@@ -747,6 +787,10 @@ export function createBackendApp(deps: BackendDependencies): Express {
               uploadedAt: activeMenu.uploadedAt,
             }
           : null,
+        profile,
+        categories: activeCategories,
+        dynamicItems,
+        dynamicMenuVersion: profile.dynamicMenuVersion,
       });
     } catch (err) {
       next(err);
@@ -756,20 +800,36 @@ export function createBackendApp(deps: BackendDependencies): Express {
   v1.get('/display/:restaurantId/version', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const restaurantId = RestaurantIdParamSchema.parse(req.params.restaurantId);
+      await platform.runSubscriptionExpirySweep();
       const restaurant = await repo.getRestaurantById(restaurantId);
       if (!restaurant) {
         throw new NotFoundError(`Display not found for ${restaurantId}`, 'RESTAURANT_NOT_FOUND');
       }
 
-      const settings = await repo.getSettings();
-      const isActive = restaurant.subscriptionStatus === 'ACTIVE' && restaurant.status === 'ACTIVE';
+      const [settings, subInfo, profile] = await Promise.all([
+        repo.getSettings(),
+        platform.getEffectiveSubscriptionInfo(restaurantId),
+        platform.getOrCreateProfile(restaurantId),
+      ]);
+      const isActive =
+        restaurant.subscriptionStatus === 'ACTIVE' &&
+        restaurant.status === 'ACTIVE' &&
+        !subInfo.isExpired;
 
       return sendSuccess(res, 200, 'Display version status retrieved', {
         restaurantId: restaurant.restaurantId,
         available: isActive,
+        reason: subInfo.isExpired
+          ? 'SUBSCRIPTION_EXPIRED'
+          : restaurant.subscriptionStatus !== 'ACTIVE'
+            ? 'SUBSCRIPTION_INACTIVE'
+            : restaurant.status !== 'ACTIVE'
+              ? 'RESTAURANT_INACTIVE'
+              : 'ACTIVE_MENU',
         subscriptionStatus: restaurant.subscriptionStatus,
         restaurantStatus: restaurant.status,
         version: isActive ? restaurant.currentMenuVersion : 0,
+        dynamicMenuVersion: isActive ? profile.dynamicMenuVersion : 0,
         lastMenuUpdatedAt: isActive ? restaurant.lastMenuUpdatedAt : null,
         pollingIntervalMs: settings.pollingIntervalMs,
       });
@@ -829,7 +889,7 @@ export function createBackendApp(deps: BackendDependencies): Express {
 
   v1.post('/settings/reset-demo', requireAdmin, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      await repo.resetDemoState();
+      await Promise.all([repo.resetDemoState(), platform.clearAll()]);
       await repo.createActivityLog({
         actorEmail: req.admin!.email,
         action: 'DEMO_RESET',
@@ -843,6 +903,15 @@ export function createBackendApp(deps: BackendDependencies): Express {
     } catch (err) {
       next(err);
     }
+  });
+
+  registerPlatformRoutes(v1, {
+    repo,
+    storage,
+    authService,
+    platform,
+    upload,
+    requireAdmin,
   });
 
   // ==========================================

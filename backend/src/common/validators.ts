@@ -111,3 +111,159 @@ export const UpdateSettingsDtoSchema = z
       .max(60000, 'Polling interval cannot exceed 60000 ms'),
   })
   .strict();
+
+export const SafeImageUrlSchema = z
+  .string()
+  .trim()
+  .max(600, 'Image URL must be under 600 characters')
+  .refine(
+    (val) => {
+      if (!val) return true;
+      if (val.startsWith('/')) return !val.startsWith('//');
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Image URL must be an http(s) URL or relative path' },
+  );
+
+export const CreateCustomerDtoSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Customer name must be at least 2 characters').max(80),
+    email: EmailSchema,
+    password: PasswordSchema,
+    restaurantId: RestaurantIdParamSchema,
+    status: z.enum(['ACTIVE', 'DISABLED']).optional().default('ACTIVE'),
+  })
+  .strict();
+
+export const UpdateCustomerDtoSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    email: EmailSchema.optional(),
+    password: PasswordSchema.optional(),
+    restaurantId: RestaurantIdParamSchema.optional(),
+    status: z.enum(['ACTIVE', 'DISABLED']).optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  });
+
+export const UpdateCustomerStatusDtoSchema = z
+  .object({
+    status: z.enum(['ACTIVE', 'DISABLED']),
+  })
+  .strict();
+
+export const UpdateRestaurantProfileDtoSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    contactPerson: z.string().trim().min(2).max(100).optional(),
+    email: EmailSchema.optional(),
+    phone: z.string().trim().regex(PhoneRegex, 'Valid phone number is required').optional(),
+    address: z.string().trim().min(5).max(240).optional(),
+    tagline: z.string().trim().max(160).optional(),
+    description: z.string().trim().max(500).optional(),
+    displayTheme: z.enum(['dark', 'warm', 'light']).optional(),
+    backgroundImageUrl: SafeImageUrlSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  });
+
+export const CreateDynamicCategoryDtoSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Category name must be at least 2 characters').max(80),
+    description: z.string().trim().max(240).optional().default(''),
+    sortOrder: z.coerce.number().int().min(0).max(999).optional().default(0),
+    isActive: z.boolean().optional().default(true),
+  })
+  .strict();
+
+export const UpdateDynamicCategoryDtoSchema = z
+  .object({
+    name: z.string().trim().min(2).max(80).optional(),
+    description: z.string().trim().max(240).optional(),
+    sortOrder: z.coerce.number().int().min(0).max(999).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  });
+
+export const CreateDynamicMenuItemDtoSchema = z
+  .object({
+    categoryId: z.string().trim().min(1, 'Category is required').max(120),
+    name: z.string().trim().min(2, 'Item name must be at least 2 characters').max(100),
+    description: z.string().trim().max(400).optional().default(''),
+    price: z.coerce.number().min(0, 'Price cannot be negative').max(100000),
+    currency: z.string().trim().toUpperCase().length(3).optional().default('USD'),
+    imageUrl: SafeImageUrlSchema.nullable().optional().default(null),
+    enabled: z.boolean().optional().default(true),
+    featured: z.boolean().optional().default(false),
+    sortOrder: z.coerce.number().int().min(0).max(999).optional().default(0),
+  })
+  .strict();
+
+export const UpdateDynamicMenuItemDtoSchema = z
+  .object({
+    categoryId: z.string().trim().min(1).max(120).optional(),
+    name: z.string().trim().min(2).max(100).optional(),
+    description: z.string().trim().max(400).optional(),
+    price: z.coerce.number().min(0).max(100000).optional(),
+    currency: z.string().trim().toUpperCase().length(3).optional(),
+    imageUrl: SafeImageUrlSchema.nullable().optional(),
+    enabled: z.boolean().optional(),
+    featured: z.boolean().optional(),
+    sortOrder: z.coerce.number().int().min(0).max(999).optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'At least one field must be provided to update',
+  });
+
+export const CreateSubscriptionPlanDtoSchema = z
+  .object({
+    restaurantId: RestaurantIdParamSchema,
+    durationMonths: z.coerce
+      .number()
+      .int()
+      .refine((v): v is 1 | 3 | 6 | 12 => [1, 3, 6, 12].includes(v), {
+        message: 'Duration must be 1, 3, 6, or 12 months',
+      }),
+    amount: z.coerce.number().min(0, 'Payment amount cannot be negative').max(1000000),
+    currency: z.string().trim().toUpperCase().length(3).optional().default('USD'),
+    paymentStatus: z.enum(['PAID', 'PENDING', 'OVERDUE']).optional().default('PAID'),
+    startDate: z.string().trim().optional(),
+    notes: z.string().trim().max(300).optional().default(''),
+  })
+  .strict();
+
+export const RenewSubscriptionPlanDtoSchema = z
+  .object({
+    durationMonths: z.coerce
+      .number()
+      .int()
+      .refine((v): v is 1 | 3 | 6 | 12 => [1, 3, 6, 12].includes(v), {
+        message: 'Duration must be 1, 3, 6, or 12 months',
+      }),
+    amount: z.coerce.number().min(0).max(1000000),
+    currency: z.string().trim().toUpperCase().length(3).optional().default('USD'),
+    paymentStatus: z.enum(['PAID', 'PENDING', 'OVERDUE']).optional().default('PAID'),
+    notes: z.string().trim().max(300).optional().default(''),
+  })
+  .strict();
+
+export const UpdatePlanPaymentDtoSchema = z
+  .object({
+    paymentStatus: z.enum(['PAID', 'PENDING', 'OVERDUE']),
+    notes: z.string().trim().max(300).optional(),
+  })
+  .strict();
+

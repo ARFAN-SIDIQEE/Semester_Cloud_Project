@@ -4,15 +4,65 @@
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #F5F6F8;
+  --color-surface: #FFFFFF;
+  --color-line: #E6E8EC;
+  --color-ink: #111827;
+  --color-ink-muted: #5F6B7A;
+  --color-brand: #D9531E;
+  --color-brand-hover: #B84214;
+  --color-brand-soft: #FFF2EC;
 }
 
 @layer base {
-  html, body {
+  html,
+  body {
     font-family: var(--font-sans);
-    background-color: #F8F9FA;
-    color: #1A1D1F;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
   }
-  h1, h2, h3, h4 {
+
+  h1,
+  h2,
+  h3,
+  h4 {
     font-family: var(--font-display);
   }
+
+  :focus-visible {
+    outline: 2px solid #D9531E;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes menucast-kenburns {
+  0% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(1%, 0.5%, 0);
+  }
+}
+
+.animate-kenburns {
+  animation: menucast-kenburns 14s ease-in-out infinite alternate;
+  will-change: transform;
 }

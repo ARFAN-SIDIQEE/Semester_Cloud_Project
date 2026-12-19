@@ -2,6 +2,8 @@ import axios from 'axios';
 
 let memoryToken: string | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+type NetworkStatusListener = (offline: boolean) => void;
+const networkListeners = new Set<NetworkStatusListener>();
 
 export function setAuthTokenInMemory(token: string | null): void {
   memoryToken = token;
@@ -13,6 +15,33 @@ export function getAuthTokenInMemory(): string | null {
 
 export function registerUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
+}
+
+export function subscribeNetworkStatus(listener: NetworkStatusListener): () => void {
+  networkListeners.add(listener);
+  return () => {
+    networkListeners.delete(listener);
+  };
+}
+
+export function emitNetworkStatus(offline: boolean): void {
+  for (const listener of networkListeners) {
+    listener(offline);
+  }
+}
+
+export function isNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true;
+  }
+  if (axios.isAxiosError(err)) {
+    if (err.code === 'ERR_CANCELED') return false;
+    return !err.response || err.code === 'ERR_NETWORK' || err.message === 'Network Error';
+  }
+  if (err instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(err.message)) {
+    return true;
+  }
+  return false;
 }
 
 export const apiClient = axios.create({
@@ -31,8 +60,17 @@ apiClient.interceptors.request.use((config) => {
 });
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    emitNetworkStatus(false);
+    return response;
+  },
   (error) => {
+    if (isNetworkError(error)) {
+      emitNetworkStatus(true);
+    } else if (axios.isAxiosError(error) && error.response) {
+      emitNetworkStatus(false);
+    }
+
     const status = error?.response?.status;
     const url = String(error?.config?.url || '');
     if (
@@ -51,6 +89,9 @@ apiClient.interceptors.response.use(
 );
 
 export function extractApiErrorMessage(err: unknown, fallback = 'Request failed'): string {
+  if (isNetworkError(err)) {
+    return 'No internet connection. Please check your network and try again.';
+  }
   if (axios.isAxiosError(err)) {
     const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
     if (serverMsg) return serverMsg;

@@ -28,6 +28,17 @@ export default defineConfig(() => {
         },
       },
     ],
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-router-dom',
+        'axios',
+        'lucide-react',
+        'recharts',
+        'qrcode',
+      ],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

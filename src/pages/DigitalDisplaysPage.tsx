@@ -1,4 +1,12 @@
-import { Check, Copy, ExternalLink, Monitor, RefreshCw } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  FileImage,
+  Monitor,
+  QrCode,
+  RefreshCw,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { StatusText } from '../components/StatusText';
@@ -63,7 +71,7 @@ export function DigitalDisplaysPage() {
       setCopiedId(restaurantId);
       setTimeout(() => setCopiedId((prev) => (prev === restaurantId ? null : prev)), 2000);
     } catch {
-      // Fallback ignored if clipboard blocked
+      // Clipboard blocked
     }
   };
 
@@ -71,7 +79,7 @@ export function DigitalDisplaysPage() {
     return (
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="h-72 rounded-xl border border-slate-200 bg-white animate-pulse" />
+          <div key={i} className="h-80 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />
         ))}
       </div>
     );
@@ -79,12 +87,12 @@ export function DigitalDisplaysPage() {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-[#FCE8E6] bg-white p-8 text-center shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-        <p className="text-sm text-[#D93025]">{error}</p>
+      <div className="rounded-xl border border-red-200 bg-white p-8 text-center">
+        <p className="text-sm font-medium text-[#B91C1C]">{error}</p>
         <button
           type="button"
           onClick={loadDisplays}
-          className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E]"
+          className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-4 text-xs font-semibold text-white hover:bg-[#B84214]"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           <span>Retry</span>
@@ -95,16 +103,18 @@ export function DigitalDisplaysPage() {
 
   if (entries.length === 0) {
     return (
-      <div className="rounded-2xl border border-[#EFEFEF] bg-white p-12 text-center shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-        <Monitor className="mx-auto h-8 w-8 text-[#6F767E]" />
-        <p className="mt-2 text-sm font-semibold text-[#1A1D1F]">No digital displays provisioned</p>
-        <p className="mt-1 text-xs text-[#6F767E]">
-          Each registered restaurant automatically receives a dedicated display route such as
+      <div className="rounded-xl border border-[#E6E8EC] bg-white p-12 text-center">
+        <Monitor className="mx-auto h-8 w-8 text-[#5F6B7A]" />
+        <p className="mt-3 font-display text-base font-semibold text-[#111827]">
+          No digital displays provisioned
+        </p>
+        <p className="mt-1 text-sm text-[#5F6B7A]">
+          Every registered restaurant automatically receives a dedicated screen link like
           /display/REST001.
         </p>
         <Link
           to="/admin/restaurants"
-          className="mt-4 inline-block rounded-xl bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E]"
+          className="mt-5 inline-flex h-10 items-center rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214]"
         >
           Add Restaurant
         </Link>
@@ -112,24 +122,33 @@ export function DigitalDisplaysPage() {
     );
   }
 
+  const liveScreens = entries.filter(
+    (e) => e.restaurant.status === 'ACTIVE' && e.restaurant.subscriptionStatus === 'ACTIVE',
+  ).length;
+  const blockedScreens = entries.length - liveScreens;
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-slate-500">
-          Each display independently polls its restaurant endpoint for version updates without
-          reloading the browser.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F6B7A] tabular-nums">
+          <span>{entries.length} Screens</span>
+          <span aria-hidden="true">·</span>
+          <span>{liveScreens} Available</span>
+          <span aria-hidden="true">·</span>
+          <span>{blockedScreens} Blocked</span>
+        </div>
+
         <button
           type="button"
           onClick={loadDisplays}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E6E8EC] bg-white px-4 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8] transition-colors"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>Refresh</span>
+          <RefreshCw className="h-3.5 w-3.5 text-[#5F6B7A]" />
+          <span>Refresh Screens</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
         {entries.map(({ restaurant, display }) => {
           const displayPath = `/display/${restaurant.restaurantId}`;
           const isAvailable =
@@ -139,23 +158,24 @@ export function DigitalDisplaysPage() {
           return (
             <article
               key={restaurant.restaurantId}
-              className="flex flex-col rounded-2xl border border-[#EFEFEF] bg-white shadow-[0_2px_10px_rgba(17,24,39,0.03)] overflow-hidden"
+              className="flex flex-col rounded-xl border border-[#E6E8EC] bg-white overflow-hidden"
             >
-              <div className="relative h-44 bg-slate-950 border-b border-slate-200 flex items-center justify-center">
+              {/* 16:9 Screen Bezel Preview */}
+              <div className="relative aspect-video bg-[#111827] border-b border-[#E6E8EC] flex items-center justify-center p-2">
                 {isAvailable && menuPreviewUrl ? (
                   <img
                     src={menuPreviewUrl}
                     alt={`${restaurant.name} active display menu`}
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-contain"
+                    className="h-full w-full rounded object-contain"
                   />
                 ) : (
                   <div className="px-6 text-center">
-                    <Monitor className="mx-auto h-6 w-6 text-slate-500" />
-                    <p className="mt-2 text-xs font-medium text-slate-300">
+                    <Monitor className="mx-auto h-7 w-7 text-white/40" />
+                    <p className="mt-2 text-xs font-medium text-white/75">
                       {!isAvailable
-                        ? 'Display Blocked (Inactive Subscription or Status)'
-                        : 'Awaiting Menu Upload'}
+                        ? 'Screen paused (inactive plan or venue)'
+                        : 'Screen online · awaiting menu board'}
                     </p>
                   </div>
                 )}
@@ -164,35 +184,36 @@ export function DigitalDisplaysPage() {
               <div className="flex flex-1 flex-col justify-between p-5">
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-slate-500">
+                    <span className="font-mono text-xs font-semibold text-[#5F6B7A]">
                       {restaurant.restaurantId}
                     </span>
-                    <span className="font-mono text-xs text-slate-700 tabular-nums">
-                      {restaurant.currentMenuVersion > 0
-                        ? `v${restaurant.currentMenuVersion}`
-                        : 'v0'}
+                    <span className="font-mono text-xs font-semibold text-[#111827] tabular-nums">
+                      v{restaurant.currentMenuVersion}
                     </span>
                   </div>
-                  <h3 className="mt-1 font-display text-base font-semibold text-slate-900 truncate">
+                  <h3 className="mt-1 font-display text-base font-bold text-[#111827] truncate">
                     {restaurant.name}
                   </h3>
 
-                  <div className="mt-3 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Subscription</span>
-                      <StatusText status={restaurant.subscriptionStatus} />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Display Availability</span>
-                      <StatusText
-                        status={isAvailable ? 'ACTIVE' : 'INACTIVE'}
-                        activeLabel="Available"
-                        inactiveLabel="Blocked"
-                      />
-                    </div>
+                  <div className="mt-3 flex items-center justify-between gap-2 text-xs border-t border-[#E6E8EC] pt-3">
+                    <span className="text-[#5F6B7A]">Display Status</span>
+                    <StatusText
+                      status={isAvailable ? 'ACTIVE' : 'INACTIVE'}
+                      activeLabel="Available"
+                      inactiveLabel="Blocked"
+                    />
                   </div>
 
-                  <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700 truncate">
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#5F6B7A]">Subscription</span>
+                    <StatusText
+                      status={restaurant.subscriptionStatus}
+                      activeLabel="Subscribed"
+                      inactiveLabel="Paused"
+                    />
+                  </div>
+
+                  <div className="mt-3 rounded-lg bg-[#F5F6F8] px-3 py-2 font-mono text-xs text-[#111827] truncate">
                     {displayPath}
                   </div>
                 </div>
@@ -201,28 +222,44 @@ export function DigitalDisplaysPage() {
                   <button
                     type="button"
                     onClick={() => handleCopyUrl(restaurant.restaurantId)}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                    className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#E6E8EC] bg-white px-3 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8] whitespace-nowrap"
                   >
                     {copiedId === restaurant.restaurantId ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        <Check className="h-3.5 w-3.5 text-[#15803D]" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5 text-[#5F6B7A]" />
                         <span>Copy URL</span>
                       </>
                     )}
                   </button>
+                  <Link
+                    to={`/admin/menus?restaurantId=${encodeURIComponent(restaurant.restaurantId)}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E6E8EC] bg-white text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
+                    title="Manage menu board"
+                    aria-label={`Manage menu board for ${restaurant.name}`}
+                  >
+                    <FileImage className="h-3.5 w-3.5" />
+                  </Link>
+                  <Link
+                    to={`/admin/qr-codes?restaurantId=${encodeURIComponent(restaurant.restaurantId)}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E6E8EC] bg-white text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
+                    title="QR code"
+                    aria-label={`Open QR code for ${restaurant.name}`}
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                  </Link>
                   <a
                     href={displayPath}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#E56B4E] px-3 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E] transition-colors whitespace-nowrap"
+                    className="flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#D9531E] px-3.5 text-xs font-semibold text-white hover:bg-[#B84214] transition-colors whitespace-nowrap"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Open Display</span>
+                    <span>Launch</span>
                   </a>
                 </div>
               </div>

@@ -1,7 +1,15 @@
-import { ExternalLink, FileImage, RefreshCw, Upload, X } from 'lucide-react';
+import {
+  ExternalLink,
+  FileImage,
+  QrCode,
+  RefreshCw,
+  Upload,
+  X,
+} from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { MENU_HERO_FLATLAY_IMAGE } from '../components/foodAssets';
 import { StatusText } from '../components/StatusText';
 import { apiClient, extractApiErrorMessage } from '../services/apiClient';
 import type {
@@ -24,6 +32,7 @@ export function MenuManagementPage() {
   const [history, setHistory] = useState<MenuHistoryItem[]>([]);
   const [loadingRestaurants, setLoadingRestaurants] = useState(true);
   const [loadingMenu, setLoadingMenu] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -36,6 +45,7 @@ export function MenuManagementPage() {
   const [previewModalItem, setPreviewModalItem] = useState<{ title: string; url: string } | null>(
     null,
   );
+  const [bannerFailed, setBannerFailed] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -112,10 +122,9 @@ export function MenuManagementPage() {
     setUploadError(null);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const acceptFile = (file?: File) => {
     setUploadSuccess(null);
     setUploadError(null);
-    const file = e.target.files?.[0];
     if (!file) return;
 
     const validationError = validateImageFileClient(file, 10);
@@ -131,6 +140,17 @@ export function MenuManagementPage() {
     setSelectedFile(file);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    acceptFile(e.target.files?.[0]);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (!isSubscriptionActive || uploading) return;
+    acceptFile(e.dataTransfer.files?.[0]);
   };
 
   const executeUpload = async () => {
@@ -161,7 +181,7 @@ export function MenuManagementPage() {
           },
         );
         setUploadSuccess(
-          `Menu replaced successfully for ${activeRestaurant.restaurantId}. Connected displays will update automatically.`,
+          `Menu replaced for ${activeRestaurant.restaurantId}. Connected displays will update automatically.`,
         );
       } else {
         await apiClient.post(`/restaurants/${activeRestaurant.restaurantId}/menus`, formData, {
@@ -172,9 +192,7 @@ export function MenuManagementPage() {
             }
           },
         });
-        setUploadSuccess(
-          `Menu v1 uploaded and activated for ${activeRestaurant.restaurantId}.`,
-        );
+        setUploadSuccess(`Menu v1 published and live for ${activeRestaurant.restaurantId}.`);
       }
 
       setSelectedFile(null);
@@ -200,19 +218,22 @@ export function MenuManagementPage() {
   };
 
   if (loadingRestaurants) {
-    return <div className="h-64 rounded-xl border border-slate-200 bg-white animate-pulse" />;
+    return <div className="h-64 rounded-xl border border-[#E6E8EC] bg-white animate-pulse" />;
   }
 
   if (restaurants.length === 0) {
     return (
-      <div className="rounded-2xl border border-[#EFEFEF] bg-white p-12 text-center shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-        <p className="text-sm font-semibold text-[#1A1D1F]">No restaurants registered yet</p>
-        <p className="mt-1 text-xs text-[#6F767E]">
-          Add a restaurant first so you can upload and manage its digital menu images.
+      <div className="rounded-xl border border-[#E6E8EC] bg-white p-12 text-center">
+        <FileImage className="mx-auto h-8 w-8 text-[#5F6B7A]" />
+        <p className="mt-3 font-display text-base font-semibold text-[#111827]">
+          No restaurants registered yet
+        </p>
+        <p className="mt-1 text-sm text-[#5F6B7A]">
+          Add a restaurant first to upload and manage versioned digital menu boards.
         </p>
         <Link
           to="/admin/restaurants"
-          className="mt-4 inline-block rounded-xl bg-[#E56B4E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#D45B3E]"
+          className="mt-5 inline-flex h-10 items-center rounded-lg bg-[#D9531E] px-4 text-sm font-semibold text-white hover:bg-[#B84214]"
         >
           Go to Restaurants
         </Link>
@@ -221,18 +242,57 @@ export function MenuManagementPage() {
   }
 
   return (
-    <div className="space-y-5">
-      {/* Restaurant Selector Bar */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-[#EFEFEF] bg-white p-4 shadow-[0_2px_10px_rgba(17,24,39,0.03)] sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-6">
+      {/* Editorial Studio Header */}
+      <div className="relative overflow-hidden rounded-xl border border-[#E6E8EC] bg-[#111827]">
+        {!bannerFailed && (
+          <img
+            src={MENU_HERO_FLATLAY_IMAGE}
+            alt="Editorial artisanal restaurant spread"
+            referrerPolicy="no-referrer"
+            onError={() => setBannerFailed(true)}
+            className="absolute inset-0 h-full w-full object-cover opacity-45"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#111827]/95 via-[#111827]/80 to-[#111827]/45"
+        />
+        <div className="relative z-10 flex flex-col gap-4 p-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-xl">
+            <h2 className="font-display text-xl font-bold text-white">
+              Cloud Menu Board Studio
+            </h2>
+            <p className="mt-1 text-sm text-white/80">
+              Publish high-resolution PNG or JPEG menu boards directly to AWS S3 with instant
+              version history and automatic display syncing.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {activeRestaurant && (
+              <Link
+                to={`/admin/qr-codes?restaurantId=${encodeURIComponent(activeRestaurant.restaurantId)}`}
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-white/15 backdrop-blur px-4 text-xs font-semibold text-white border border-white/25 hover:bg-white/25 transition-colors whitespace-nowrap"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                <span>QR Code</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Restaurant Selector Toolbar */}
+      <div className="flex flex-col gap-4 rounded-xl border border-[#E6E8EC] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
-          <label htmlFor="menu-restaurant-select" className="text-xs font-semibold text-slate-700">
-            Select Restaurant
+          <label htmlFor="menu-restaurant-select" className="text-xs font-semibold text-[#111827]">
+            Location
           </label>
           <select
             id="menu-restaurant-select"
             value={selectedId}
             onChange={(e) => handleSelectRestaurant(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none"
+            className="h-10 rounded-lg border border-[#E6E8EC] bg-[#F5F6F8] px-3 text-sm font-medium text-[#111827] focus:border-[#D9531E] focus:bg-white focus:outline-none"
           >
             {restaurants.map((r) => (
               <option key={r.restaurantId} value={r.restaurantId}>
@@ -242,25 +302,27 @@ export function MenuManagementPage() {
           </select>
 
           {activeRestaurant && (
-            <div className="flex items-center gap-3 text-xs text-slate-500">
-              <span>Subscription:</span>
-              <StatusText status={activeRestaurant.subscriptionStatus} />
+            <div className="flex items-center gap-2 text-xs text-[#5F6B7A]">
+              <span aria-hidden="true">·</span>
+              <StatusText
+                status={activeRestaurant.subscriptionStatus}
+                activeLabel="Subscribed"
+                inactiveLabel="Paused"
+              />
             </div>
           )}
         </div>
 
         {activeRestaurant && (
-          <div className="flex items-center gap-2">
-            <a
-              href={`/display/${activeRestaurant.restaurantId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>Open /display/{activeRestaurant.restaurantId}</span>
-            </a>
-          </div>
+          <a
+            href={`/display/${activeRestaurant.restaurantId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E6E8EC] bg-white px-4 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8] transition-colors whitespace-nowrap shrink-0"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-[#5F6B7A]" />
+            <span>Open /display/{activeRestaurant.restaurantId}</span>
+          </a>
         )}
       </div>
 
@@ -270,43 +332,42 @@ export function MenuManagementPage() {
           className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-3"
         >
           <span>
-            Subscription for <strong>{activeRestaurant.name}</strong> is currently inactive. Active
-            subscription is required before uploading or replacing menus.
+            Subscription for <strong>{activeRestaurant.name}</strong> is paused. Activate it before
+            uploading or replacing menus.
           </span>
           <Link
             to="/admin/subscriptions"
-            className="rounded-lg bg-amber-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
+            className="inline-flex h-9 items-center rounded-lg bg-amber-900 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 whitespace-nowrap"
           >
             Manage Subscriptions
           </Link>
         </div>
       )}
 
-      {/* Main Split: Current Menu + Upload/Replace */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Current Active Menu */}
-        <section className="lg:col-span-6 rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+      {/* Split Panel: Current Menu + Upload/Replace Dropzone */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section className="lg:col-span-6 rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <div className="flex items-center justify-between border-b border-[#E6E8EC] pb-4">
             <div>
-              <h3 className="font-display text-base font-semibold text-slate-900">
-                Current Active Menu
+              <h3 className="font-display text-base font-bold text-[#111827]">
+                Active Display Board
               </h3>
-              <p className="text-xs text-slate-500">
-                Live menu served to /display/{activeRestaurant?.restaurantId}
+              <p className="text-xs text-[#5F6B7A]">
+                Currently served to /display/{activeRestaurant?.restaurantId}
               </p>
             </div>
             {currentMenu && (
-              <span className="font-mono text-xs font-semibold text-slate-900">
+              <span className="font-mono text-xs font-semibold text-[#111827] tabular-nums">
                 v{currentMenu.version}
               </span>
             )}
           </div>
 
           {loadingMenu ? (
-            <div className="mt-5 h-64 rounded-lg bg-slate-100 animate-pulse" />
+            <div className="mt-5 h-64 rounded-lg bg-[#F5F6F8] animate-pulse" />
           ) : currentMenu ? (
             <div className="mt-5 space-y-4">
-              <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
+              <div className="overflow-hidden rounded-lg border border-[#E6E8EC] bg-[#111827]">
                 <img
                   src={currentMenu.imageUrl}
                   alt={`Active menu v${currentMenu.version} for ${activeRestaurant?.name}`}
@@ -315,67 +376,80 @@ export function MenuManagementPage() {
                 />
               </div>
 
-              <dl className="grid grid-cols-2 gap-3 text-xs pt-2">
+              <dl className="grid grid-cols-2 gap-4 text-xs pt-2">
                 <div>
-                  <dt className="text-slate-500">File Name</dt>
-                  <dd className="mt-0.5 truncate font-medium text-slate-900">
+                  <dt className="text-[#5F6B7A]">File Name</dt>
+                  <dd className="mt-0.5 truncate font-semibold text-[#111827]">
                     {currentMenu.fileName}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Version & Status</dt>
-                  <dd className="mt-0.5 flex items-center gap-2 font-mono text-slate-900">
-                    <span>v{currentMenu.version}</span>
-                    <span>·</span>
+                  <dt className="text-[#5F6B7A]">Status</dt>
+                  <dd className="mt-0.5 flex items-center gap-2">
+                    <span className="font-mono font-semibold text-[#111827] tabular-nums">
+                      v{currentMenu.version}
+                    </span>
+                    <span aria-hidden="true" className="text-[#CBD5E1]">
+                      ·
+                    </span>
                     <StatusText status={currentMenu.status} />
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Uploaded Timestamp</dt>
-                  <dd className="mt-0.5 font-mono text-slate-700 tabular-nums">
+                  <dt className="text-[#5F6B7A]">Published</dt>
+                  <dd className="mt-0.5 font-mono text-[#111827] tabular-nums">
                     {formatTimestamp(currentMenu.uploadedAt)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">File Size & Storage</dt>
-                  <dd className="mt-0.5 font-mono text-slate-700 tabular-nums">
+                  <dt className="text-[#5F6B7A]">Size & Provider</dt>
+                  <dd className="mt-0.5 font-mono text-[#111827] tabular-nums">
                     {formatBytes(currentMenu.fileSize)} · {currentMenu.storageProvider}
                   </dd>
                 </div>
                 <div className="col-span-2">
-                  <dt className="text-slate-500">Object Storage Key</dt>
-                  <dd className="mt-0.5 truncate font-mono text-[11px] text-slate-600">
+                  <dt className="text-[#5F6B7A]">Storage Key</dt>
+                  <dd className="mt-0.5 truncate font-mono text-[11px] text-[#5F6B7A]">
                     {currentMenu.s3ObjectKey}
                   </dd>
                 </div>
               </dl>
             </div>
           ) : (
-            <div className="mt-5 flex h-64 flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
-              <FileImage className="h-8 w-8 text-slate-400" />
-              <p className="mt-2 text-sm font-medium text-slate-700">No active menu uploaded yet</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Upload a PNG, JPG, or JPEG menu image on the right to publish v1.
+            <div className="mt-5 flex h-64 flex-col items-center justify-center rounded-lg border border-dashed border-[#E6E8EC] bg-[#F5F6F8]/70 p-6 text-center">
+              <FileImage className="h-8 w-8 text-[#5F6B7A]" />
+              <p className="mt-2 text-sm font-semibold text-[#111827]">No active menu board yet</p>
+              <p className="mt-1 text-xs text-[#5F6B7A]">
+                Drop or select a PNG, JPG, or JPEG menu image to publish v1.
               </p>
             </div>
           )}
         </section>
 
-        {/* Upload or Replace Menu Form */}
-        <section className="lg:col-span-6 rounded-2xl border border-[#EFEFEF] bg-white p-6 shadow-[0_2px_10px_rgba(17,24,39,0.03)]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEFEF] pb-4">
-            <div>
-              <h3 className="font-display text-base font-semibold text-[#1A1D1F]">
-                {currentMenu ? 'Replace Existing Menu' : 'Upload New Menu'}
-              </h3>
-              <p className="text-xs text-[#6F767E]">
-                PNG, JPG, or JPEG up to 10 MB · Verified server-side before storage
-              </p>
-            </div>
+        <section className="lg:col-span-6 rounded-xl border border-[#E6E8EC] bg-white p-6">
+          <div className="border-b border-[#E6E8EC] pb-4">
+            <h3 className="font-display text-base font-bold text-[#111827]">
+              {currentMenu ? 'Replace Menu Board' : 'Upload Menu Board'}
+            </h3>
+            <p className="text-xs text-[#5F6B7A]">
+              Drag and drop PNG, JPG, or JPEG up to 10 MB · Verified server-side
+            </p>
           </div>
 
           <form onSubmit={handleUploadClick} className="mt-5 space-y-4">
-            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-5 text-center">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (isSubscriptionActive && !uploading) setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+              className={`rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
+                dragActive
+                  ? 'border-[#D9531E] bg-[#FFF2EC]'
+                  : 'border-[#E6E8EC] bg-[#F5F6F8]/70'
+              }`}
+            >
               <input
                 ref={fileInputRef}
                 id="menu-file-input"
@@ -385,32 +459,35 @@ export function MenuManagementPage() {
                 disabled={!isSubscriptionActive || uploading}
                 className="sr-only"
               />
+              <Upload className="mx-auto h-6 w-6 text-[#5F6B7A]" />
+              <p className="mt-2 text-sm font-medium text-[#111827]">
+                {selectedFile ? selectedFile.name : 'Drop your menu board image here'}
+              </p>
+              <p className="mt-0.5 text-xs text-[#5F6B7A] tabular-nums">
+                {selectedFile
+                  ? `${formatBytes(selectedFile.size)} ready to upload`
+                  : 'PNG, JPG, or JPEG · Maximum 10 MB'}
+              </p>
               <label
                 htmlFor="menu-file-input"
-                className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors ${
+                className={`mt-4 inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-[#E6E8EC] bg-white px-4 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8] transition-colors ${
                   !isSubscriptionActive ? 'pointer-events-none opacity-50' : ''
                 }`}
               >
-                <Upload className="h-4 w-4 text-slate-600" />
-                <span>{selectedFile ? 'Choose Different Image' : 'Select PNG / JPG Image'}</span>
+                <span>{selectedFile ? 'Choose Different File' : 'Browse Files'}</span>
               </label>
-              <p className="mt-2 text-xs text-slate-500">
-                {selectedFile
-                  ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
-                  : 'Accepted formats: PNG, JPG, JPEG · Max 10 MB'}
-              </p>
             </div>
 
             {fileError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800">
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#B91C1C]">
                 {fileError}
               </div>
             )}
 
             {previewUrl && (
               <div>
-                <p className="mb-1.5 text-xs font-medium text-slate-700">Selected Image Preview</p>
-                <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
+                <p className="mb-1.5 text-xs font-semibold text-[#111827]">Upload Preview</p>
+                <div className="overflow-hidden rounded-lg border border-[#E6E8EC] bg-[#111827]">
                   <img
                     src={previewUrl}
                     alt="Selected menu upload preview"
@@ -422,13 +499,13 @@ export function MenuManagementPage() {
 
             {uploading && (
               <div>
-                <div className="flex items-center justify-between text-xs text-slate-600">
+                <div className="flex items-center justify-between text-xs text-[#5F6B7A]">
                   <span>Uploading to cloud storage...</span>
                   <span className="font-mono tabular-nums">{uploadProgress}%</span>
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#F8F9FA]">
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#F5F6F8]">
                   <div
-                    className="h-full bg-[#E56B4E] transition-all duration-150"
+                    className="h-full bg-[#D9531E] transition-all duration-150"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
@@ -436,13 +513,13 @@ export function MenuManagementPage() {
             )}
 
             {uploadError && (
-              <div className="rounded-xl border border-[#FCE8E6] bg-[#FCE8E6]/60 px-3.5 py-2.5 text-xs text-[#D93025]">
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#B91C1C]">
                 {uploadError}
               </div>
             )}
 
             {uploadSuccess && (
-              <div className="rounded-xl border border-[#E6F4EA] bg-[#E6F4EA]/70 px-3.5 py-2.5 text-xs text-[#1E8E3E]">
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-[#15803D]">
                 {uploadSuccess}
               </div>
             )}
@@ -451,7 +528,7 @@ export function MenuManagementPage() {
               <button
                 type="submit"
                 disabled={!selectedFile || !isSubscriptionActive || uploading || Boolean(fileError)}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#E56B4E] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#D45B3E] transition-colors disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#D9531E] px-5 text-sm font-semibold text-white hover:bg-[#B84214] transition-colors disabled:opacity-50"
               >
                 {currentMenu ? (
                   <>
@@ -461,7 +538,7 @@ export function MenuManagementPage() {
                 ) : (
                   <>
                     <Upload className="h-4 w-4" />
-                    <span>{uploading ? 'Uploading...' : 'Upload & Publish Menu'}</span>
+                    <span>{uploading ? 'Uploading...' : 'Upload & Publish'}</span>
                   </>
                 )}
               </button>
@@ -471,52 +548,48 @@ export function MenuManagementPage() {
       </div>
 
       {/* Upload History Table */}
-      <section className="rounded-2xl border border-[#EFEFEF] bg-white shadow-[0_2px_10px_rgba(17,24,39,0.03)] overflow-hidden">
-        <div className="border-b border-slate-200 px-6 py-4">
-          <h3 className="font-display text-sm font-semibold text-slate-900">
-            Menu Upload History ({activeRestaurant?.restaurantId})
+      <section className="rounded-xl border border-[#E6E8EC] bg-white overflow-hidden">
+        <div className="border-b border-[#E6E8EC] px-6 py-4">
+          <h3 className="font-display text-base font-bold text-[#111827]">
+            Version History ({activeRestaurant?.restaurantId})
           </h3>
         </div>
 
         {history.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            No menu upload history for this restaurant yet.
+          <div className="p-8 text-center text-xs text-[#5F6B7A]">
+            No menu board uploads recorded for this location yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <tr className="border-b border-[#E6E8EC] bg-[#F5F6F8]/70 text-xs font-medium text-[#5F6B7A]">
                   <th className="px-6 py-3">Version</th>
                   <th className="px-4 py-3">Action</th>
                   <th className="px-4 py-3">File Name</th>
-                  <th className="px-4 py-3">Size</th>
-                  <th className="px-4 py-3">Storage Key</th>
+                  <th className="px-4 py-3 text-right">Size</th>
                   <th className="px-4 py-3">Uploaded By</th>
                   <th className="px-4 py-3">Timestamp</th>
                   <th className="px-6 py-3 text-right">Preview</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#E6E8EC]">
                 {history.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70">
-                    <td className="px-6 py-3 font-mono text-xs font-semibold text-slate-900 tabular-nums">
+                  <tr key={item.id} className="hover:bg-[#F5F6F8]/70 transition-colors">
+                    <td className="px-6 py-3 font-mono text-xs font-semibold text-[#111827] tabular-nums">
                       v{item.version}
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">
+                    <td className="px-4 py-3 text-xs text-[#5F6B7A]">
                       {item.action === 'REPLACE'
                         ? `Replaced v${item.previousVersion ?? item.version - 1}`
                         : 'Initial Upload'}
                     </td>
-                    <td className="px-4 py-3 text-xs font-medium text-slate-800">{item.fileName}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-600 tabular-nums">
+                    <td className="px-4 py-3 text-xs font-medium text-[#111827]">{item.fileName}</td>
+                    <td className="px-4 py-3 text-right font-mono text-xs text-[#5F6B7A] tabular-nums">
                       {formatBytes(item.fileSize)}
                     </td>
-                    <td className="px-4 py-3 max-w-[200px] truncate font-mono text-[11px] text-slate-500">
-                      {item.s3ObjectKey}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{item.uploadedBy}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                    <td className="px-4 py-3 text-xs text-[#5F6B7A]">{item.uploadedBy}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-[#5F6B7A] tabular-nums whitespace-nowrap">
                       {formatTimestamp(item.uploadedAt)}
                     </td>
                     <td className="px-6 py-3 text-right">
@@ -528,7 +601,7 @@ export function MenuManagementPage() {
                             url: item.imageUrl,
                           })
                         }
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        className="h-8 rounded-lg border border-[#E6E8EC] px-3 text-xs font-medium text-[#111827] hover:bg-[#F5F6F8]"
                       >
                         View
                       </button>
@@ -544,8 +617,8 @@ export function MenuManagementPage() {
       <ConfirmModal
         open={confirmReplaceOpen}
         title="Confirm Menu Replacement"
-        description={`Replacing the active menu for ${activeRestaurant?.name} (${activeRestaurant?.restaurantId}) will archive v${currentMenu?.version} and immediately push v${(currentMenu?.version || 0) + 1} to all connected digital displays.`}
-        confirmLabel="Replace Active Menu"
+        description={`Replacing the active menu for ${activeRestaurant?.name} (${activeRestaurant?.restaurantId}) archives v${currentMenu?.version} and immediately pushes v${(currentMenu?.version || 0) + 1} to connected digital displays.`}
+        confirmLabel="Replace Menu"
         busy={uploading}
         onConfirm={executeUpload}
         onCancel={() => setConfirmReplaceOpen(false)}
@@ -553,25 +626,25 @@ export function MenuManagementPage() {
 
       {previewModalItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/65 p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h4 className="font-mono text-xs font-semibold text-slate-900">
+          <div className="w-full max-w-3xl rounded-xl border border-[#E6E8EC] bg-white p-5 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#E6E8EC] pb-3">
+              <h4 className="font-mono text-xs font-semibold text-[#111827]">
                 {previewModalItem.title}
               </h4>
               <button
                 type="button"
                 onClick={() => setPreviewModalItem(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1.5 text-[#5F6B7A] hover:bg-[#F5F6F8] hover:text-[#111827]"
                 aria-label="Close image preview"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-4 overflow-hidden rounded-lg bg-slate-950">
+            <div className="mt-4 overflow-hidden rounded-lg bg-[#111827]">
               <img
                 src={previewModalItem.url}
                 alt={previewModalItem.title}

@@ -230,3 +230,186 @@ export const CounterModel =
   mongoose.models.Counter || mongoose.model<CounterDocument>('Counter', CounterSchema);
 export const SystemSettingModel =
   mongoose.models.SystemSetting || mongoose.model<SystemSettingDocument>('SystemSetting', SystemSettingSchema);
+
+export interface CustomerDocument extends Document {
+  email: string;
+  name: string;
+  passwordHash: string;
+  role: 'CUSTOMER';
+  restaurantId: string;
+  status: 'ACTIVE' | 'DISABLED';
+  lastLoginAt?: Date | null;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const CustomerSchema = new Schema<CustomerDocument>(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ['CUSTOMER'], default: 'CUSTOMER', required: true },
+    restaurantId: { type: String, required: true, uppercase: true, trim: true },
+    status: { type: String, enum: ['ACTIVE', 'DISABLED'], default: 'ACTIVE', required: true },
+    lastLoginAt: { type: Date, default: null },
+    createdBy: { type: String, required: true },
+  },
+  { collection: 'customers', timestamps: true },
+);
+CustomerSchema.index({ restaurantId: 1 });
+CustomerSchema.index({ status: 1 });
+
+export interface RestaurantProfileDocument extends Document {
+  restaurantId: string;
+  tagline: string;
+  description: string;
+  backgroundImageUrl: string | null;
+  backgroundObjectKey: string | null;
+  backgroundStorageProvider: 'aws-s3' | 'local-fallback' | null;
+  displayTheme: 'dark' | 'warm' | 'light';
+  dynamicMenuVersion: number;
+  updatedBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const RestaurantProfileSchema = new Schema<RestaurantProfileDocument>(
+  {
+    restaurantId: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    tagline: { type: String, default: '', trim: true, maxlength: 160 },
+    description: { type: String, default: '', trim: true, maxlength: 500 },
+    backgroundImageUrl: { type: String, default: null },
+    backgroundObjectKey: { type: String, default: null },
+    backgroundStorageProvider: {
+      type: String,
+      enum: ['aws-s3', 'local-fallback', null],
+      default: null,
+    },
+    displayTheme: { type: String, enum: ['dark', 'warm', 'light'], default: 'dark', required: true },
+    dynamicMenuVersion: { type: Number, default: 1, min: 1 },
+    updatedBy: { type: String, default: 'system' },
+  },
+  { collection: 'restaurant_profiles', timestamps: true },
+);
+
+export interface DynamicCategoryDocument extends Document {
+  restaurantId: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const DynamicCategorySchema = new Schema<DynamicCategoryDocument>(
+  {
+    restaurantId: { type: String, required: true, uppercase: true, trim: true },
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    description: { type: String, default: '', trim: true, maxlength: 240 },
+    sortOrder: { type: Number, default: 0, min: 0 },
+    isActive: { type: Boolean, default: true },
+  },
+  { collection: 'menu_categories', timestamps: true },
+);
+DynamicCategorySchema.index({ restaurantId: 1, sortOrder: 1, name: 1 });
+
+export interface DynamicMenuItemDocument extends Document {
+  restaurantId: string;
+  categoryId: string;
+  name: string;
+  description: string;
+  price: number;
+  currency: string;
+  imageUrl: string | null;
+  imageObjectKey: string | null;
+  imageStorageProvider: 'aws-s3' | 'local-fallback' | null;
+  enabled: boolean;
+  featured: boolean;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const DynamicMenuItemSchema = new Schema<DynamicMenuItemDocument>(
+  {
+    restaurantId: { type: String, required: true, uppercase: true, trim: true },
+    categoryId: { type: String, required: true, trim: true },
+    name: { type: String, required: true, trim: true, maxlength: 100 },
+    description: { type: String, default: '', trim: true, maxlength: 400 },
+    price: { type: Number, required: true, min: 0 },
+    currency: { type: String, default: 'USD', uppercase: true, trim: true, maxlength: 3 },
+    imageUrl: { type: String, default: null },
+    imageObjectKey: { type: String, default: null },
+    imageStorageProvider: {
+      type: String,
+      enum: ['aws-s3', 'local-fallback', null],
+      default: null,
+    },
+    enabled: { type: Boolean, default: true },
+    featured: { type: Boolean, default: false },
+    sortOrder: { type: Number, default: 0, min: 0 },
+  },
+  { collection: 'dynamic_menu_items', timestamps: true },
+);
+DynamicMenuItemSchema.index({ restaurantId: 1, categoryId: 1, sortOrder: 1, name: 1 });
+DynamicMenuItemSchema.index({ restaurantId: 1, enabled: 1 });
+
+export interface SubscriptionPlanDocument extends Document {
+  restaurantId: string;
+  restaurantName: string;
+  durationMonths: 1 | 3 | 6 | 12;
+  amount: number;
+  currency: string;
+  paymentStatus: 'PAID' | 'PENDING' | 'OVERDUE';
+  status: 'ACTIVE' | 'EXPIRED' | 'PENDING' | 'CANCELLED';
+  startDate: Date;
+  expiryDate: Date;
+  action: 'CREATE' | 'RENEW' | 'EXTEND';
+  notes: string;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const SubscriptionPlanSchema = new Schema<SubscriptionPlanDocument>(
+  {
+    restaurantId: { type: String, required: true, uppercase: true, trim: true },
+    restaurantName: { type: String, required: true, trim: true },
+    durationMonths: { type: Number, enum: [1, 3, 6, 12], required: true },
+    amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, default: 'USD', uppercase: true, trim: true, maxlength: 3 },
+    paymentStatus: { type: String, enum: ['PAID', 'PENDING', 'OVERDUE'], default: 'PAID', required: true },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'EXPIRED', 'PENDING', 'CANCELLED'],
+      default: 'ACTIVE',
+      required: true,
+    },
+    startDate: { type: Date, required: true },
+    expiryDate: { type: Date, required: true },
+    action: { type: String, enum: ['CREATE', 'RENEW', 'EXTEND'], default: 'CREATE', required: true },
+    notes: { type: String, default: '', trim: true, maxlength: 300 },
+    createdBy: { type: String, required: true },
+  },
+  { collection: 'subscription_plans', timestamps: true },
+);
+SubscriptionPlanSchema.index({ restaurantId: 1, createdAt: -1 });
+SubscriptionPlanSchema.index({ status: 1, expiryDate: 1 });
+
+export const CustomerModel =
+  mongoose.models.Customer || mongoose.model<CustomerDocument>('Customer', CustomerSchema);
+export const RestaurantProfileModel =
+  mongoose.models.RestaurantProfile ||
+  mongoose.model<RestaurantProfileDocument>('RestaurantProfile', RestaurantProfileSchema);
+export const DynamicCategoryModel =
+  mongoose.models.DynamicCategory ||
+  mongoose.model<DynamicCategoryDocument>('DynamicCategory', DynamicCategorySchema);
+export const DynamicMenuItemModel =
+  mongoose.models.DynamicMenuItem ||
+  mongoose.model<DynamicMenuItemDocument>('DynamicMenuItem', DynamicMenuItemSchema);
+export const SubscriptionPlanModel =
+  mongoose.models.SubscriptionPlan ||
+  mongoose.model<SubscriptionPlanDocument>('SubscriptionPlan', SubscriptionPlanSchema);
+

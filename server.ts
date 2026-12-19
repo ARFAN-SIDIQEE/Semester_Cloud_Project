@@ -5,6 +5,7 @@ import { createServer as createViteServer } from 'vite';
 import { createBackendApp } from './backend/src/app.ts';
 import { AuthService } from './backend/src/auth/auth.service.ts';
 import { appConfig } from './backend/src/config/env.ts';
+import { PlatformService } from './backend/src/database/platform.service.ts';
 import { initializeDatabaseRepository, shutdownDatabase } from './backend/src/database/repository.ts';
 import { createStorageService } from './backend/src/storage/storage.service.ts';
 
@@ -44,7 +45,19 @@ async function bootstrapServer() {
   }
 
   writeBootStatus({ stage: 'create_app', pid: process.pid, ts: new Date().toISOString() });
-  const app = createBackendApp({ repo, storage, authService });
+  const platform = new PlatformService(repo, storage);
+  const app = createBackendApp({ repo, storage, authService, platform });
+
+  // Automatic backend subscription expiry enforcement (runs even when no user is logged in)
+  platform.runSubscriptionExpirySweep(true).catch((err) => {
+    console.warn('[Expiry] Initial subscription expiry sweep warning:', (err as Error).message);
+  });
+  const expiryTimer = setInterval(() => {
+    platform.runSubscriptionExpirySweep(true).catch((err) => {
+      console.warn('[Expiry] Scheduled subscription expiry sweep warning:', (err as Error).message);
+    });
+  }, 60 * 1000);
+  expiryTimer.unref();
 
   if (appConfig.nodeEnv !== 'production') {
     writeBootStatus({ stage: 'create_vite', pid: process.pid, ts: new Date().toISOString() });
@@ -161,6 +174,7 @@ export class ErrorOverlay {}
 
   const gracefulShutdown = async (signal: string) => {
     console.log(`[MenuCloud] Received ${signal}, shutting down gracefully...`);
+    clearInterval(expiryTimer);
     server.close(async () => {
       await shutdownDatabase();
       process.exit(0);
