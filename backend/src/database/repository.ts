@@ -111,6 +111,7 @@ export interface IDataRepository {
   getRestaurantById(restaurantId: string): Promise<RestaurantRecord | null>;
   updateRestaurant(restaurantId: string, input: UpdateRestaurantInput): Promise<RestaurantRecord>;
   updateRestaurantStatus(restaurantId: string, status: RestaurantStatus): Promise<RestaurantRecord>;
+  deleteRestaurant(restaurantId: string): Promise<RestaurantRecord>;
 
   listSubscriptions(filter?: { status?: SubscriptionStatus | 'ALL'; search?: string }): Promise<SubscriptionRecord[]>;
   getSubscriptionByIdOrRestaurantId(idOrRestaurantId: string): Promise<SubscriptionRecord | null>;
@@ -502,6 +503,18 @@ export class MongoDataRepository implements IDataRepository {
       { returnDocument: 'after' },
     ).lean();
     if (!doc) throw new NotFoundError(`Restaurant ${normalized} not found`, 'RESTAURANT_NOT_FOUND');
+    return this.mapRestaurant(doc);
+  }
+
+  async deleteRestaurant(restaurantId: string): Promise<RestaurantRecord> {
+    const normalized = restaurantId.toUpperCase().trim();
+    const doc = await RestaurantModel.findOneAndDelete({ restaurantId: normalized }).lean();
+    if (!doc) throw new NotFoundError(`Restaurant ${normalized} not found`, 'RESTAURANT_NOT_FOUND');
+    await Promise.all([
+      SubscriptionModel.deleteMany({ restaurantId: normalized }),
+      MenuModel.deleteMany({ restaurantId: normalized }),
+      MenuUploadHistoryModel.deleteMany({ restaurantId: normalized }),
+    ]);
     return this.mapRestaurant(doc);
   }
 
@@ -1043,6 +1056,26 @@ export class LocalDataRepository implements IDataRepository {
       restaurant.updatedAt = new Date().toISOString();
       this.saveToDisk();
       return { ...restaurant };
+    });
+  }
+
+  async deleteRestaurant(restaurantId: string): Promise<RestaurantRecord> {
+    return this.withLock(() => {
+      const normalized = restaurantId.toUpperCase().trim();
+      const idx = this.state.restaurants.findIndex((r) => r.restaurantId === normalized);
+      if (idx === -1) {
+        throw new NotFoundError(`Restaurant ${normalized} not found`, 'RESTAURANT_NOT_FOUND');
+      }
+      const [removed] = this.state.restaurants.splice(idx, 1);
+      this.state.subscriptions = this.state.subscriptions.filter(
+        (s) => s.restaurantId !== normalized,
+      );
+      this.state.menus = this.state.menus.filter((m) => m.restaurantId !== normalized);
+      this.state.menuHistory = this.state.menuHistory.filter(
+        (h) => h.restaurantId !== normalized,
+      );
+      this.saveToDisk();
+      return { ...removed };
     });
   }
 

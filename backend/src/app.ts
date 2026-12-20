@@ -386,7 +386,31 @@ export function createBackendApp(deps: BackendDependencies): Express {
     try {
       const restaurantId = RestaurantIdParamSchema.parse(req.params.id);
       const dto = UpdateRestaurantDtoSchema.parse(req.body);
-      const updated = await repo.updateRestaurant(restaurantId, dto);
+      const { status, subscriptionStatus, ...profileUpdates } = dto;
+
+      let updated =
+        Object.keys(profileUpdates).length > 0
+          ? await repo.updateRestaurant(restaurantId, profileUpdates)
+          : await repo.getRestaurantById(restaurantId);
+
+      if (!updated) {
+        throw new NotFoundError(`Restaurant ${restaurantId} not found`, 'RESTAURANT_NOT_FOUND');
+      }
+
+      if (status !== undefined && status !== updated.status) {
+        updated = await repo.updateRestaurantStatus(restaurantId, status);
+      }
+
+      if (subscriptionStatus !== undefined && subscriptionStatus !== updated.subscriptionStatus) {
+        await repo.setSubscriptionStatus(
+          restaurantId,
+          subscriptionStatus,
+          req.admin!.email,
+          `Subscription set to ${subscriptionStatus} via restaurant edit`,
+        );
+        const refreshed = await repo.getRestaurantById(restaurantId);
+        if (refreshed) updated = refreshed;
+      }
 
       await repo.createActivityLog({
         actorEmail: req.admin!.email,
@@ -421,6 +445,33 @@ export function createBackendApp(deps: BackendDependencies): Express {
 
         return sendSuccess(res, 200, `Restaurant status updated to ${dto.status}`, {
           restaurant: updated,
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  v1.delete(
+    '/restaurants/:id',
+    requireAdmin,
+    async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      try {
+        const restaurantId = RestaurantIdParamSchema.parse(req.params.id);
+        const deleted = await repo.deleteRestaurant(restaurantId);
+        await platform.deleteRestaurantData(restaurantId);
+
+        await repo.createActivityLog({
+          actorEmail: req.admin!.email,
+          action: 'RESTAURANT_DELETED',
+          entityType: 'RESTAURANT',
+          entityId: deleted.restaurantId,
+          description: `Deleted restaurant ${deleted.name} (${deleted.restaurantId}) and associated records`,
+        });
+
+        return sendSuccess(res, 200, 'Restaurant deleted successfully', {
+          deleted: true,
+          restaurant: deleted,
         });
       } catch (err) {
         next(err);

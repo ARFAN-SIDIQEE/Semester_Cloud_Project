@@ -1,4 +1,5 @@
 import {
+  CheckCircle2,
   Edit2,
   ExternalLink,
   Eye,
@@ -6,10 +7,12 @@ import {
   Plus,
   QrCode,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { StatusText } from '../components/StatusText';
 import { apiClient, extractApiErrorMessage } from '../services/apiClient';
 import type {
@@ -68,6 +71,18 @@ export function RestaurantsPage() {
   const [detailRestaurant, setDetailRestaurant] = useState<Restaurant | null>(null);
   const [detailMenu, setDetailMenu] = useState<MenuItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Restaurant | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const showNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    setError(null);
+    window.setTimeout(() => {
+      setNotice((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  }, []);
 
   const fetchRestaurants = useCallback(async () => {
     setLoading(true);
@@ -153,6 +168,7 @@ export function RestaurantsPage() {
           status: form.status,
           subscriptionStatus: form.subscriptionStatus,
         });
+        showNotice(`Created restaurant "${form.name.trim()}".`);
       } else if (modalMode === 'edit' && editingId) {
         await apiClient.patch(`/restaurants/${editingId}`, {
           name: form.name.trim(),
@@ -160,7 +176,10 @@ export function RestaurantsPage() {
           email: form.email.trim(),
           phone: form.phone.trim(),
           address: form.address.trim(),
+          status: form.status,
+          subscriptionStatus: form.subscriptionStatus,
         });
+        showNotice(`Updated restaurant "${form.name.trim()}" (${editingId}).`);
       }
       setModalMode(null);
       await fetchRestaurants();
@@ -175,9 +194,34 @@ export function RestaurantsPage() {
     const nextStatus: RestaurantStatus = r.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     try {
       await apiClient.patch(`/restaurants/${r.restaurantId}/status`, { status: nextStatus });
+      showNotice(
+        `${r.name} (${r.restaurantId}) set to ${nextStatus === 'ACTIVE' ? 'Active' : 'Inactive'}.`,
+      );
       await fetchRestaurants();
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Failed to update restaurant status.'));
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await apiClient.delete(`/restaurants/${encodeURIComponent(deleteTarget.restaurantId)}`);
+      const removedName = deleteTarget.name;
+      const removedId = deleteTarget.restaurantId;
+      if (detailRestaurant?.restaurantId === removedId) {
+        setDetailRestaurant(null);
+        setDetailMenu(null);
+      }
+      setDeleteTarget(null);
+      showNotice(`Deleted restaurant "${removedName}" (${removedId}).`);
+      await fetchRestaurants();
+    } catch (err) {
+      setError(extractApiErrorMessage(err, 'Failed to delete restaurant.'));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -187,6 +231,20 @@ export function RestaurantsPage() {
 
   return (
     <div className="space-y-5">
+      {notice && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-[#15803D]"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </div>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {/* Unboxed Summary Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F6B7A] tabular-nums">
@@ -398,6 +456,15 @@ export function RestaurantsPage() {
                         >
                           {r.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(r)}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
+                          title="Delete Restaurant"
+                          aria-label={`Delete ${r.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -522,43 +589,41 @@ export function RestaurantsPage() {
                 )}
               </div>
 
-              {modalMode === 'create' && (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#111827]">
-                      Initial Status
-                    </label>
-                    <select
-                      value={form.status}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, status: e.target.value as RestaurantStatus }))
-                      }
-                      className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-sm focus:border-[#D9531E] focus:outline-none"
-                    >
-                      <option value="ACTIVE">Active</option>
-                      <option value="INACTIVE">Inactive</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#111827]">
-                      Initial Subscription
-                    </label>
-                    <select
-                      value={form.subscriptionStatus}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          subscriptionStatus: e.target.value as SubscriptionStatus,
-                        }))
-                      }
-                      className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-sm focus:border-[#D9531E] focus:outline-none"
-                    >
-                      <option value="ACTIVE">Active</option>
-                      <option value="INACTIVE">Inactive</option>
-                    </select>
-                  </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-[#111827]">
+                    {modalMode === 'create' ? 'Initial Status' : 'Operating Status'}
+                  </label>
+                  <select
+                    value={form.status}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, status: e.target.value as RestaurantStatus }))
+                    }
+                    className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-sm focus:border-[#D9531E] focus:outline-none"
+                  >
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                  </select>
                 </div>
-              )}
+                <div>
+                  <label className="block text-xs font-semibold text-[#111827]">
+                    {modalMode === 'create' ? 'Initial Subscription' : 'Subscription Access'}
+                  </label>
+                  <select
+                    value={form.subscriptionStatus}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        subscriptionStatus: e.target.value as SubscriptionStatus,
+                      }))
+                    }
+                    className="mt-1.5 h-10 w-full rounded-lg border border-[#E6E8EC] bg-white px-3 text-sm focus:border-[#D9531E] focus:outline-none"
+                  >
+                    <option value="ACTIVE">Active</option>
+                    <option value="INACTIVE">Inactive</option>
+                  </select>
+                </div>
+              </div>
 
               <div className="flex items-center justify-end gap-3 border-t border-[#E6E8EC] pt-4">
                 <button
@@ -688,12 +753,43 @@ export function RestaurantsPage() {
                     <QrCode className="h-3.5 w-3.5" />
                     <span>QR Code</span>
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailRestaurant;
+                      setDetailRestaurant(null);
+                      openEditModal(target);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6E8EC] px-3.5 text-xs font-semibold text-[#111827] hover:bg-[#F5F6F8]"
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(detailRestaurant)}
+                    className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 text-xs font-semibold text-[#B91C1C] hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
                 </div>
               </>
             )}
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title={`Delete "${deleteTarget?.name}" (${deleteTarget?.restaurantId})?`}
+        description="This permanently removes the restaurant along with its menu boards, dynamic categories and items, assigned customer logins, and subscription records. This action cannot be undone."
+        confirmLabel="Delete Restaurant"
+        variant="danger"
+        busy={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

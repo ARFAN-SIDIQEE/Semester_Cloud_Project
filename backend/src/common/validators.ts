@@ -62,6 +62,8 @@ export const UpdateRestaurantDtoSchema = z
     email: EmailSchema.optional(),
     phone: z.string().trim().regex(PhoneRegex, 'Valid phone number is required').optional(),
     address: z.string().trim().min(5, 'Address must be at least 5 characters').max(240).optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+    subscriptionStatus: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, {

@@ -400,4 +400,97 @@ describe('Dynamic Menus, Customer Portal RBAC & Subscription Expiry Suite', () =
     expect(restoredDisplay.body.data.dynamicItems[0].price).toBe(19.99);
     expect(restoredDisplay.body.data.restaurantName).toBe('Alpine Bistro Updated');
   });
+
+  it('supports full admin CRUD on restaurants including cascading delete cleanup', async () => {
+    // CREATE
+    const created = await request(app)
+      .post('/api/v1/restaurants')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Temp Cafe',
+        contactPerson: 'Zain',
+        email: 'zain@tempcafe.test',
+        phone: '+1-555-0199',
+        address: '99 Side Street',
+      });
+    expect(created.status).toBe(201);
+    const tempId = created.body.data.restaurant.restaurantId;
+
+    // Attach a category and customer account to verify cascading delete
+    const cat = await request(app)
+      .post(`/api/v1/restaurants/${tempId}/categories`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Coffee' });
+    expect(cat.status).toBe(201);
+
+    const cust = await request(app)
+      .post('/api/v1/admin/customers')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Temp Owner',
+        email: 'owner@tempcafe.test',
+        password: 'TempPassword1',
+        restaurantId: tempId,
+      });
+    expect(cust.status).toBe(201);
+
+    // READ
+    const read = await request(app)
+      .get(`/api/v1/restaurants/${tempId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(read.status).toBe(200);
+    expect(read.body.data.restaurant.name).toBe('Temp Cafe');
+
+    // UPDATE (including status & subscriptionStatus)
+    const updated = await request(app)
+      .patch(`/api/v1/restaurants/${tempId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Temp Cafe Renamed',
+        status: 'INACTIVE',
+        subscriptionStatus: 'INACTIVE',
+      });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.restaurant.name).toBe('Temp Cafe Renamed');
+    expect(updated.body.data.restaurant.status).toBe('INACTIVE');
+    expect(updated.body.data.restaurant.subscriptionStatus).toBe('INACTIVE');
+
+    // Non-admin (customer) must NOT be able to delete restaurants
+    const forbiddenDel = await request(app)
+      .delete(`/api/v1/restaurants/${tempId}`)
+      .set('Authorization', `Bearer ${customerAToken}`);
+    expect([401, 403]).toContain(forbiddenDel.status);
+
+    // DELETE (admin)
+    const deleted = await request(app)
+      .delete(`/api/v1/restaurants/${tempId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.data.deleted).toBe(true);
+
+    // Confirm restaurant & public display return 404 after deletion
+    const readAfter = await request(app)
+      .get(`/api/v1/restaurants/${tempId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(readAfter.status).toBe(404);
+
+    const displayAfter = await request(app).get(`/api/v1/display/${tempId}`);
+    expect(displayAfter.status).toBe(404);
+
+    // Confirm linked customer account was removed
+    const customersList = await request(app)
+      .get('/api/v1/admin/customers')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(
+      customersList.body.data.customers.some(
+        (c: { email: string }) => c.email === 'owner@tempcafe.test',
+      ),
+    ).toBe(false);
+
+    // Confirm other restaurants remain intact
+    const restAStillExists = await request(app)
+      .get(`/api/v1/restaurants/${restAId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(restAStillExists.status).toBe(200);
+  });
 });

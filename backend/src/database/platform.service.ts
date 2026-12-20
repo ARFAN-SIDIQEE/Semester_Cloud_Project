@@ -1525,6 +1525,28 @@ export class PlatformService {
     };
   }
 
+  async deleteRestaurantData(restaurantId: string): Promise<void> {
+    const rid = restaurantId.toUpperCase().trim();
+    if (this.useMongo()) {
+      await Promise.all([
+        CustomerModel.deleteMany({ restaurantId: rid }),
+        RestaurantProfileModel.deleteMany({ restaurantId: rid }),
+        DynamicCategoryModel.deleteMany({ restaurantId: rid }),
+        DynamicMenuItemModel.deleteMany({ restaurantId: rid }),
+        SubscriptionPlanModel.deleteMany({ restaurantId: rid }),
+      ]);
+      return;
+    }
+    const db = this.readLocal();
+    this.writeLocal({
+      customers: db.customers.filter((c) => c.restaurantId !== rid),
+      profiles: db.profiles.filter((p) => p.restaurantId !== rid),
+      categories: db.categories.filter((c) => c.restaurantId !== rid),
+      items: db.items.filter((i) => i.restaurantId !== rid),
+      subscriptionPlans: db.subscriptionPlans.filter((p) => p.restaurantId !== rid),
+    });
+  }
+
   async clearAll(): Promise<void> {
     if (this.useMongo()) {
       await Promise.all([
