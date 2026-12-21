@@ -10,6 +10,7 @@ import { CustomerDisplayPage } from './pages/CustomerDisplayPage';
 import { CustomerLoginPage } from './pages/CustomerLoginPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { DigitalDisplaysPage } from './pages/DigitalDisplaysPage';
+import { DocumentsPage } from './pages/DocumentsPage';
 import { DynamicMenuPage } from './pages/DynamicMenuPage';
 import { LoginPage } from './pages/LoginPage';
 import { MenuManagementPage } from './pages/MenuManagementPage';
@@ -91,6 +92,7 @@ export default function App() {
                 <Routes>
                   {/* Admin & Public Auth Routes */}
                   <Route path="/login" element={<LoginPage />} />
+                  <Route path="/documents" element={<DocumentsPage />} />
                   <Route path="/display/:restaurantId" element={<CustomerDisplayPage />} />
 
                   {/* Restaurant Owner Customer Portal Routes */}

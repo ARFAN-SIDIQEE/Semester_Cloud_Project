@@ -1,25 +1,76 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >
-  MenuCloud AWS Infrastructure — EC2 Application Host, Private S3 Menu Storage Bucket,
-  IAM Role, Security Group (80/443/22), and CloudWatch Alarms.
+  MenuCloud Production AWS Infrastructure — Private S3 Storage, IAM Role,
+  Application Load Balancer (ALB), EC2 Auto Scaling Group (horizontal scaling),
+  SNS Email Alerts, CloudWatch Alarms (CPU, Memory, Disk, Unhealthy Hosts, 5XX, Latency),
+  and CloudWatch Monitoring Dashboard.
 
 Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC ID where the ALB and EC2 Auto Scaling Group will be deployed
+  PublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: At least two public subnets (different AZs) for the Application Load Balancer
+  AppSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets (different AZs) for the EC2 Auto Scaling Group instances
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: Ubuntu 24.04 LTS AMI resolved via SSM Parameter Store (or supply your golden MenuCloud AMI ID)
   KeyName:
     Type: AWS::EC2::KeyPair::KeyName
     Description: EC2 SSH KeyPair name
   AllowedSshCidr:
     Type: String
-    Default: 0.0.0.0/0
+    Default: 127.0.0.1/32
     Description: Restrict SSH access to your IP CIDR (e.g., 203.0.113.10/32)
   InstanceType:
     Type: String
-    Default: t3.micro
-    AllowedValues: [t3.micro, t3.small, t2.micro]
+    Default: t3.small
+    AllowedValues: [t3.micro, t3.small, t3.medium, t2.micro, t2.small]
   S3BucketName:
     Type: String
     Description: Globally unique S3 bucket name for restaurant menu images
+  AlertEmail:
+    Type: String
+    Description: Email address to receive CloudWatch Alarm & Auto Scaling SNS notifications
+  SslCertificateArn:
+    Type: String
+    Default: ''
+    Description: Optional ACM certificate ARN for HTTPS (443) listener and HTTP->HTTPS redirect
+  MinSize:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 10
+  DesiredCapacity:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 10
+  MaxSize:
+    Type: Number
+    Default: 4
+    MinValue: 1
+    MaxValue: 20
+  CpuScaleTarget:
+    Type: Number
+    Default: 65
+    MinValue: 30
+    MaxValue: 90
+    Description: Target average CPU utilization percentage for automatic horizontal scaling
+  AppPort:
+    Type: Number
+    Default: 3000
+    Description: Internal port exposed by the MenuCloud Node.js/Express application
+
+Conditions:
+  HasSslCertificate: !Not [!Equals [!Ref SslCertificateArn, '']]
 
 Resources:
+  # ==================== STORAGE & IAM ====================
   MenuStorageBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -54,6 +105,7 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
       Policies:
         - PolicyName: MenuCloudS3Access
           PolicyDocument:
@@ -74,10 +126,12 @@ Resources:
     Properties:
       Roles: [!Ref MenuCloudRole]
 
-  WebSecurityGroup:
+  # ==================== SECURITY GROUPS ====================
+  AlbSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow HTTP, HTTPS, and restricted SSH
+      GroupDescription: Public HTTP/HTTPS ingress for MenuCloud Application Load Balancer
+      VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 80
@@ -87,27 +141,510 @@ Resources:
           FromPort: 443
           ToPort: 443
           CidrIp: 0.0.0.0/0
+
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: MenuCloud EC2 instances — allow app traffic only from ALB and restricted SSH
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref AppPort
+          ToPort: !Ref AppPort
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+          Description: Allow traffic from ALB to Node.js/Express port
         - IpProtocol: tcp
           FromPort: 22
           ToPort: 22
           CidrIp: !Ref AllowedSshCidr
+          Description: Restricted SSH access
+
+  # ==================== LOAD BALANCER (ALB) ====================
+  MenuCloudAlb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: menucloud-alb
+      Scheme: internet-facing
+      Type: application
+      IpAddressType: ipv4
+      Subnets: !Ref PublicSubnetIds
+      SecurityGroups: [!Ref AlbSecurityGroup]
+      LoadBalancerAttributes:
+        - Key: idle_timeout.timeout_seconds
+          Value: '60'
+        - Key: routing.http.drop_invalid_header_fields.enabled
+          Value: 'true'
+
+  MenuCloudTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: menucloud-app-tg
+      VpcId: !Ref VpcId
+      Protocol: HTTP
+      Port: !Ref AppPort
+      TargetType: instance
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /api/v1/health/ready
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: '200'
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: '30'
+
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref MenuCloudAlb
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - !If
+          - HasSslCertificate
+          - Type: redirect
+            RedirectConfig:
+              Protocol: HTTPS
+              Port: '443'
+              StatusCode: HTTP_301
+          - Type: forward
+            TargetGroupArn: !Ref MenuCloudTargetGroup
+
+  HttpsListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: HasSslCertificate
+    Properties:
+      LoadBalancerArn: !Ref MenuCloudAlb
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref SslCertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref MenuCloudTargetGroup
+
+  # ==================== LAUNCH TEMPLATE & AUTO SCALING ====================
+  MenuCloudLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: menucloud-app-lt
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: !Ref InstanceType
+        KeyName: !Ref KeyName
+        IamInstanceProfile:
+          Arn: !GetAtt MenuCloudInstanceProfile.Arn
+        SecurityGroupIds:
+          - !Ref AppSecurityGroup
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        Monitoring:
+          Enabled: true
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              VolumeType: gp3
+              VolumeSize: 20
+              Encrypted: true
+              DeleteOnTermination: true
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            apt-get update -y
+            apt-get install -y curl jq
+
+            # Install and configure Amazon CloudWatch Agent for memory, swap, disk, and log metrics
+            CW_DEB=/tmp/amazon-cloudwatch-agent.deb
+            curl -fsSL "https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb" -o "$CW_DEB"
+            dpkg -i "$CW_DEB" && rm -f "$CW_DEB"
+
+            cat << 'CWCFG' > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+            {
+              "agent": { "metrics_collection_interval": 60, "run_as_user": "root" },
+              "metrics": {
+                "namespace": "MenuCloud/EC2",
+                "append_dimensions": {
+                  "AutoScalingGroupName": "${!aws:AutoScalingGroupName}",
+                  "InstanceId": "${!aws:InstanceId}",
+                  "InstanceType": "${!aws:InstanceType}"
+                },
+                "aggregation_dimensions": [["AutoScalingGroupName"], ["InstanceId"]],
+                "metrics_collected": {
+                  "cpu": { "measurement": ["cpu_usage_idle", "cpu_usage_user", "cpu_usage_system"], "metrics_collection_interval": 60, "totalcpu": true },
+                  "mem": { "measurement": ["mem_used_percent", "mem_available"], "metrics_collection_interval": 60 },
+                  "swap": { "measurement": ["swap_used_percent"], "metrics_collection_interval": 60 },
+                  "disk": { "measurement": ["used_percent"], "metrics_collection_interval": 60, "resources": ["/"] }
+                }
+              },
+              "logs": {
+                "logs_collected": {
+                  "files": {
+                    "collect_list": [
+                      { "file_path": "/var/log/nginx/access.log", "log_group_name": "/menucloud/nginx/access", "log_stream_name": "{instance_id}", "retention_in_days": 14 },
+                      { "file_path": "/var/log/nginx/error.log", "log_group_name": "/menucloud/nginx/error", "log_stream_name": "{instance_id}", "retention_in_days": 30 },
+                      { "file_path": "/home/ubuntu/.pm2/logs/restroq-out.log", "log_group_name": "/menucloud/app/stdout", "log_stream_name": "{instance_id}", "retention_in_days": 14 },
+                      { "file_path": "/home/ubuntu/.pm2/logs/restroq-error.log", "log_group_name": "/menucloud/app/stderr", "log_stream_name": "{instance_id}", "retention_in_days": 30 }
+                    ]
+                  }
+                }
+              }
+            }
+            CWCFG
+
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+              -a fetch-config -m ec2 -s \
+              -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+
+  MenuCloudAsg:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: menucloud-app-asg
+      VPCZoneIdentifier: !Ref AppSubnetIds
+      LaunchTemplate:
+        LaunchTemplateId: !Ref MenuCloudLaunchTemplate
+        Version: !GetAtt MenuCloudLaunchTemplate.LatestVersionNumber
+      MinSize: !Ref MinSize
+      DesiredCapacity: !Ref DesiredCapacity
+      MaxSize: !Ref MaxSize
+      TargetGroupARNs:
+        - !Ref MenuCloudTargetGroup
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 180
+      Cooldown: '300'
+      MetricsCollection:
+        - Granularity: 1Minute
+          Metrics:
+            - GroupMinSize
+            - GroupMaxSize
+            - GroupDesiredCapacity
+            - GroupInServiceInstances
+            - GroupPendingInstances
+            - GroupTotalInstances
+      Tags:
+        - Key: Name
+          Value: menucloud-app-node
+          PropagateAtLaunch: true
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 1
+        MaxBatchSize: 1
+        PauseTime: PT3M
+        WaitOnResourceSignals: false
+
+  # Target tracking scaling: keeps average CPU across the ASG near CpuScaleTarget (default 65%)
+  CpuTargetTrackingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref MenuCloudAsg
+      PolicyType: TargetTrackingScaling
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: !Ref CpuScaleTarget
+
+  # Step scaling policies triggered by memory / low-CPU alarms
+  ScaleOutOnHighMemoryPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref MenuCloudAsg
+      PolicyType: StepScaling
+      AdjustmentType: ChangeInCapacity
+      EstimatedInstanceWarmup: 180
+      MetricAggregationType: Average
+      StepAdjustments:
+        - MetricIntervalLowerBound: 0
+          MetricIntervalUpperBound: 10
+          ScalingAdjustment: 1
+        - MetricIntervalLowerBound: 10
+          ScalingAdjustment: 2
+
+  ScaleInOnLowCpuPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref MenuCloudAsg
+      PolicyType: StepScaling
+      AdjustmentType: ChangeInCapacity
+      MetricAggregationType: Average
+      StepAdjustments:
+        - MetricIntervalUpperBound: 0
+          ScalingAdjustment: -1
+
+  # ==================== SNS ALERTS & CLOUDWATCH ALARMS ====================
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: menucloud-alerts
+      DisplayName: MenuCloud Infrastructure Alerts
+
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  AsgNotifications:
+    Type: AWS::AutoScaling::NotificationConfiguration
+    Properties:
+      AutoScalingGroupName: !Ref MenuCloudAsg
+      TopicARN: !Ref AlertsTopic
+      NotificationTypes:
+        - autoscaling:EC2_INSTANCE_LAUNCH
+        - autoscaling:EC2_INSTANCE_LAUNCH_ERROR
+        - autoscaling:EC2_INSTANCE_TERMINATE
+        - autoscaling:EC2_INSTANCE_TERMINATE_ERROR
 
   HighCpuAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: Alert when EC2 CPU utilization exceeds 80% for 2 consecutive periods
+      AlarmName: menucloud-high-cpu
+      AlarmDescription: Alert when average ASG CPU utilization exceeds 80% for 10 minutes
       Namespace: AWS/EC2
       MetricName: CPUUtilization
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref MenuCloudAsg
       Statistic: Average
       Period: 300
       EvaluationPeriods: 2
       Threshold: 80
       ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  LowCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: menucloud-low-cpu-scale-in
+      AlarmDescription: Scale in when average ASG CPU remains below 20% for 15 minutes
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref MenuCloudAsg
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 20
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref ScaleInOnLowCpuPolicy]
+
+  HighMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: menucloud-high-memory
+      AlarmDescription: Alert and scale out when average ASG memory usage exceeds 80% for 10 minutes
+      Namespace: MenuCloud/EC2
+      MetricName: mem_used_percent
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref MenuCloudAsg
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertsTopic
+        - !Ref ScaleOutOnHighMemoryPolicy
+      OKActions: [!Ref AlertsTopic]
+
+  HighDiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: menucloud-high-disk
+      AlarmDescription: Alert when root filesystem usage exceeds 85% for 10 minutes
+      Namespace: MenuCloud/EC2
+      MetricName: disk_used_percent
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref MenuCloudAsg
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  UnhealthyHostsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: menucloud-alb-unhealthy-hosts
+      AlarmDescription: Alert immediately when any ALB backend instance fails /api/v1/health/ready
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt MenuCloudTargetGroup.TargetGroupFullName
+        - Name: LoadBalancer
+          Value: !GetAtt MenuCloudAlb.LoadBalancerFullName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  Alb5xxErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: menucloud-alb-target-5xx
+      AlarmDescription: Alert when backend returns 5 or more HTTP 5XX errors over 10 minutes
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt MenuCloudTargetGroup.TargetGroupFullName
+        - Name: LoadBalancer
+          Value: !GetAtt MenuCloudAlb.LoadBalancerFullName
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  AlbHighLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: menucloud-alb-high-latency
+      AlarmDescription: Alert when average target response time exceeds 2 seconds for 10 minutes
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt MenuCloudTargetGroup.TargetGroupFullName
+        - Name: LoadBalancer
+          Value: !GetAtt MenuCloudAlb.LoadBalancerFullName
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 2.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+      OKActions: [!Ref AlertsTopic]
+
+  # ==================== CLOUDWATCH DASHBOARD ====================
+  MenuCloudDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'MenuCloud-${AWS::Region}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric", "x": 0, "y": 0, "width": 8, "height": 6,
+              "properties": {
+                "title": "EC2 CPU Utilization (%)",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 300,
+                "metrics": [["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${MenuCloudAsg}"]]
+              }
+            },
+            {
+              "type": "metric", "x": 8, "y": 0, "width": 8, "height": 6,
+              "properties": {
+                "title": "EC2 Memory & Disk Used (%)",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 300,
+                "metrics": [
+                  ["MenuCloud/EC2", "mem_used_percent", "AutoScalingGroupName", "${MenuCloudAsg}"],
+                  ["MenuCloud/EC2", "disk_used_percent", "AutoScalingGroupName", "${MenuCloudAsg}"]
+                ]
+              }
+            },
+            {
+              "type": "metric", "x": 16, "y": 0, "width": 8, "height": 6,
+              "properties": {
+                "title": "Auto Scaling Instances",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 60,
+                "metrics": [
+                  ["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "${MenuCloudAsg}"],
+                  ["AWS/AutoScaling", "GroupDesiredCapacity", "AutoScalingGroupName", "${MenuCloudAsg}"]
+                ]
+              }
+            },
+            {
+              "type": "metric", "x": 0, "y": 6, "width": 8, "height": 6,
+              "properties": {
+                "title": "ALB Requests & Target 5XX Errors",
+                "region": "${AWS::Region}",
+                "stat": "Sum",
+                "period": 300,
+                "metrics": [
+                  ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${MenuCloudAlb.LoadBalancerFullName}"],
+                  ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "TargetGroup", "${MenuCloudTargetGroup.TargetGroupFullName}", "LoadBalancer", "${MenuCloudAlb.LoadBalancerFullName}"]
+                ]
+              }
+            },
+            {
+              "type": "metric", "x": 8, "y": 6, "width": 8, "height": 6,
+              "properties": {
+                "title": "ALB Unhealthy Hosts",
+                "region": "${AWS::Region}",
+                "stat": "Maximum",
+                "period": 60,
+                "metrics": [
+                  ["AWS/ApplicationELB", "UnHealthyHostCount", "TargetGroup", "${MenuCloudTargetGroup.TargetGroupFullName}", "LoadBalancer", "${MenuCloudAlb.LoadBalancerFullName}"],
+                  ["AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "${MenuCloudTargetGroup.TargetGroupFullName}", "LoadBalancer", "${MenuCloudAlb.LoadBalancerFullName}"]
+                ]
+              }
+            },
+            {
+              "type": "metric", "x": 16, "y": 6, "width": 8, "height": 6,
+              "properties": {
+                "title": "ALB Response Latency (s)",
+                "region": "${AWS::Region}",
+                "stat": "Average",
+                "period": 300,
+                "metrics": [
+                  ["AWS/ApplicationELB", "TargetResponseTime", "TargetGroup", "${MenuCloudTargetGroup.TargetGroupFullName}", "LoadBalancer", "${MenuCloudAlb.LoadBalancerFullName}"]
+                ]
+              }
+            }
+          ]
+        }
 
 Outputs:
+  AlbDnsName:
+    Description: Public DNS name of the Application Load Balancer
+    Value: !GetAtt MenuCloudAlb.DNSName
+  ApplicationUrl:
+    Description: Public URL for the load-balanced MenuCloud application
+    Value: !If
+      - HasSslCertificate
+      - !Sub 'https://${MenuCloudAlb.DNSName}'
+      - !Sub 'http://${MenuCloudAlb.DNSName}'
+  TargetGroupArn:
+    Value: !Ref MenuCloudTargetGroup
+  AutoScalingGroupName:
+    Value: !Ref MenuCloudAsg
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
+  CloudWatchDashboardUrl:
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=MenuCloud-${AWS::Region}'
   S3BucketName:
     Value: !Ref MenuStorageBucket
-  SecurityGroupId:
-    Value: !Ref WebSecurityGroup
-  InstanceProfileArn:
-    Value: !GetAtt MenuCloudInstanceProfile.Arn
+  AlbSecurityGroupId:
+    Value: !Ref AlbSecurityGroup
+  AppSecurityGroupId:
+    Value: !Ref AppSecurityGroup

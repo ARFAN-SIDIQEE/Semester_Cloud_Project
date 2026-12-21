@@ -30,4 +30,10 @@ echo "[MenuCloud] Verifying health endpoint..."
 sleep 5
 curl -fsS http://127.0.0.1/api/v1/health/ready
 echo ""
+
+if [ "${ENABLE_CLOUDWATCH_AGENT:-false}" = "true" ]; then
+  echo "[MenuCloud] Installing & configuring Amazon CloudWatch Agent..."
+  bash "$(dirname "$0")/setup-cloudwatch-agent.sh"
+fi
+
 echo "[MenuCloud] Deployment complete."

@@ -48,6 +48,22 @@ async function bootstrapServer() {
   const platform = new PlatformService(repo, storage);
   const app = createBackendApp({ repo, storage, authService, platform });
 
+  // Ensure generated documentation downloads carry proper MIME types and filenames
+  app.use('/downloads', (req, res, next) => {
+    const fileName = path.basename(req.path || '');
+    if (fileName.endsWith('.docx')) {
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    } else if (fileName.endsWith('.pdf')) {
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${fileName}"`);
+    }
+    next();
+  });
+
   // Automatic backend subscription expiry enforcement (runs even when no user is logged in)
   platform.runSubscriptionExpirySweep(true).catch((err) => {
     console.warn('[Expiry] Initial subscription expiry sweep warning:', (err as Error).message);
@@ -152,13 +168,20 @@ export class ErrorOverlay {}
     });
   }
 
-  writeBootStatus({ stage: 'listening', pid: process.pid, port: appConfig.port, ts: new Date().toISOString() });
-  const server = app.listen(appConfig.port, '0.0.0.0', () => {
+  const argv = process.argv.slice(2);
+  const portFlagIdx = argv.indexOf('--port');
+  const cliPort = portFlagIdx >= 0 && argv[portFlagIdx + 1] ? Number(argv[portFlagIdx + 1]) : NaN;
+  const hostFlagIdx = argv.indexOf('--host');
+  const cliHost = hostFlagIdx >= 0 && argv[hostFlagIdx + 1] ? argv[hostFlagIdx + 1] : '0.0.0.0';
+  const listenPort = Number.isFinite(cliPort) && cliPort > 0 ? cliPort : appConfig.port;
+
+  writeBootStatus({ stage: 'listening', pid: process.pid, port: listenPort, ts: new Date().toISOString() });
+  const server = app.listen(listenPort, cliHost, () => {
     const finalDbStatus = repo.getStatus();
     writeBootStatus({
       stage: 'ready',
       pid: process.pid,
-      port: appConfig.port,
+      port: listenPort,
       nodeEnv: appConfig.nodeEnv,
       dbDriver: finalDbStatus.driver,
       dbConnected: finalDbStatus.connected,
@@ -168,8 +191,23 @@ export class ErrorOverlay {}
       startedAt: new Date().toISOString(),
     });
     console.log(
-      `[MenuCloud] Server listening on http://0.0.0.0:${appConfig.port} (db=${repo.getDriverName()}, storage=${storage.getProviderName()})`,
+      `[MenuCloud] Server listening on http://${cliHost}:${listenPort} (db=${repo.getDriverName()}, storage=${storage.getProviderName()})`,
     );
+  });
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`[MenuCloud] Server bind error on ${cliHost}:${listenPort}:`, err.message);
+    writeBootStatus({
+      stage: 'fatal',
+      fatalError: err.message,
+      code: err.code || null,
+      failedAt: new Date().toISOString(),
+    });
+    process.exit(1);
+  });
+
+  process.on('unhandledRejection', (reason) => {
+    console.warn('[MenuCloud] Unhandled promise rejection:', reason instanceof Error ? reason.message : reason);
   });
 
   const gracefulShutdown = async (signal: string) => {
