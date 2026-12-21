@@ -37,7 +37,9 @@ export function LoginPage() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/v1/health?scope=db')
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    fetch('/api/v1/health?scope=db', { signal: controller.signal })
       .then((r) => r.json())
       .then((json) => {
         if (!active) return;
@@ -48,9 +50,12 @@ export function LoginPage() {
           );
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => window.clearTimeout(timer));
     return () => {
       active = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, []);
 

@@ -18,6 +18,7 @@ export function registerCustomerUnauthorizedHandler(handler: (() => void) | null
 
 export const customerApiClient = axios.create({
   baseURL: '/api/v1',
+  timeout: 10000,
   withCredentials: true,
   headers: {
     'X-Requested-With': 'MenuCloudClient',

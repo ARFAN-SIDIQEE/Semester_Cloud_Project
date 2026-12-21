@@ -46,9 +46,33 @@ const QrCodesPage = lazyWithRetry(() =>
 );
 
 function RouteLoadingFallback({ label = 'Loading...' }: { label?: string }) {
+  const [takingLong, setTakingLong] = React.useState(false);
+
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setTakingLong(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#F5F6F8] flex items-center justify-center p-6">
-      <div className="text-sm font-medium text-[#5F6B7A]">{label}</div>
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="h-6 w-6 rounded-full border-2 border-[#E6E8EC] border-t-[#D9531E] animate-spin" />
+        <div className="text-sm font-medium text-[#5F6B7A]">{label}</div>
+        {takingLong && (
+          <div className="mt-1 flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="font-semibold text-[#111827] underline hover:text-[#D9531E]"
+            >
+              Retry
+            </button>
+            <a href="/login" className="text-[#5F6B7A] hover:text-[#111827] underline">
+              Go to Sign In
+            </a>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -157,14 +157,16 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    await this.repo.updateAdminLastLogin(admin.id);
-    await this.repo.createActivityLog({
-      actorEmail: admin.email,
-      action: 'ADMIN_LOGIN',
-      entityType: 'AUTH',
-      entityId: admin.id,
-      description: `Administrator signed in (${admin.email})`,
-    });
+    await Promise.all([
+      this.repo.updateAdminLastLogin(admin.id),
+      this.repo.createActivityLog({
+        actorEmail: admin.email,
+        action: 'ADMIN_LOGIN',
+        entityType: 'AUTH',
+        entityId: admin.id,
+        description: `Administrator signed in (${admin.email})`,
+      }),
+    ]);
 
     const token = this.signToken(admin);
     return {

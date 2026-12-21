@@ -25,27 +25,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [envConfigured, setEnvConfigured] = useState(false);
 
-  const refreshSession = useCallback(async () => {
+  const refreshSession = useCallback(async (opts?: { force?: boolean }) => {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const isNonAdminRoute =
+      pathname.startsWith('/display/') ||
+      pathname.startsWith('/customer') ||
+      pathname.startsWith('/documents');
+
+    if (!opts?.force && isNonAdminRoute) {
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
-      const [bootRes, meRes] = await Promise.all([
+      const [bootResult, meResult] = await Promise.allSettled([
         apiClient.get<ApiSuccessEnvelope<{ needsSetup: boolean; envConfigured: boolean }>>(
           '/auth/bootstrap-status',
+          { timeout: 6000 },
         ),
-        apiClient.get<ApiSuccessEnvelope<{ admin: AdminUser }>>('/auth/me').catch(() => null),
+        apiClient.get<ApiSuccessEnvelope<{ admin: AdminUser }>>('/auth/me', { timeout: 6000 }),
       ]);
 
-      setNeedsSetup(bootRes.data.data.needsSetup);
-      setEnvConfigured(bootRes.data.data.envConfigured);
+      const bootData = bootResult.status === 'fulfilled' ? bootResult.value.data.data : null;
+      const adminData = meResult.status === 'fulfilled' ? meResult.value.data?.data?.admin : null;
 
-      if (!bootRes.data.data.needsSetup && meRes?.data?.data?.admin) {
-        setAdmin(meRes.data.data.admin);
+      if (bootData) {
+        setNeedsSetup(bootData.needsSetup);
+        setEnvConfigured(bootData.envConfigured);
+      }
+
+      if (adminData && (!bootData || !bootData.needsSetup)) {
+        setAdmin(adminData);
       } else {
         setAdmin(null);
         setAuthTokenInMemory(null);
       }
     } catch {
       setAdmin(null);
+      setAuthTokenInMemory(null);
     } finally {
       setLoading(false);
     }

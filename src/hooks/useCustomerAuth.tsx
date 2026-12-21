@@ -29,8 +29,16 @@ export function CustomerAuthProvider({ children }: { children: React.ReactNode }
   const [subscription, setSubscription] = useState<EffectiveSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refreshSession = useCallback(async () => {
-    setLoading(true);
+  const refreshSession = useCallback(async (opts?: { silent?: boolean; force?: boolean }) => {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    if (!opts?.force && !pathname.startsWith('/customer')) {
+      setLoading(false);
+      return;
+    }
+
+    if (!opts?.silent) {
+      setLoading(true);
+    }
     try {
       const res = await customerApiClient.get<
         ApiSuccessEnvelope<{
@@ -38,7 +46,7 @@ export function CustomerAuthProvider({ children }: { children: React.ReactNode }
           restaurant: Restaurant | null;
           subscription: EffectiveSubscriptionInfo;
         }>
-      >('/customer/auth/me');
+      >('/customer/auth/me', { timeout: 6000 });
       setCustomer(res.data.data.customer);
       setRestaurant(res.data.data.restaurant);
       setSubscription(res.data.data.subscription);
@@ -48,7 +56,9 @@ export function CustomerAuthProvider({ children }: { children: React.ReactNode }
       setSubscription(null);
       setCustomerAuthTokenInMemory(null);
     } finally {
-      setLoading(false);
+      if (!opts?.silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -70,7 +80,7 @@ export function CustomerAuthProvider({ children }: { children: React.ReactNode }
       >('/customer/auth/login', { email, password });
       setCustomerAuthTokenInMemory(res.data.data.token);
       setCustomer(res.data.data.customer);
-      await refreshSession();
+      await refreshSession({ silent: true, force: true });
     },
     [refreshSession],
   );

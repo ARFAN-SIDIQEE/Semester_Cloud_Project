@@ -46,6 +46,7 @@ export function isNetworkError(err: unknown): boolean {
 
 export const apiClient = axios.create({
   baseURL: '/api/v1',
+  timeout: 10000,
   withCredentials: true,
   headers: {
     'X-Requested-With': 'MenuCloudClient',
